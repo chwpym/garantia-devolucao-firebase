@@ -23,7 +23,7 @@ export interface CnpjTaxApiResponse {
   data_opcao_pelo_mei: string | null;
   data_exclusao_do_mei: string | null;
   regime_tributario: EcfRegimeEntry[];
-  source: 'BrasilAPI' | 'MinhaReceita';
+  source: 'BrasilAPI' | 'MinhaReceita' | 'CNPJá (Open)';
 }
 
 // Cache simples em memória no servidor (TTL 15 minutos) para evitar rate-limit em consultas repetidas
@@ -72,6 +72,35 @@ function normalizePayload(
   };
 }
 
+function normalizeCnpjaPayload(raw: Record<string, unknown>): CnpjTaxApiResponse {
+  const company = (raw.company as Record<string, unknown>) || {};
+  const size = (company.size as Record<string, unknown>) || {};
+  const simples = (company.simples as Record<string, unknown>) || {};
+  const simei = (company.simei as Record<string, unknown>) || {};
+  const status = (raw.status as Record<string, unknown>) || {};
+  const address = (raw.address as Record<string, unknown>) || {};
+  const mainActivity = (raw.mainActivity as Record<string, unknown>) || {};
+
+  return {
+    cnpj: String(raw.taxId || '').replace(/\D/g, ''),
+    razao_social: String(company.name || ''),
+    nome_fantasia: String(raw.alias || ''),
+    uf: String(address.state || ''),
+    municipio: String(address.city || ''),
+    porte: String(size.text || size.acronym || ''),
+    situacao_cadastral: String(status.text || ''),
+    cnae_fiscal_descricao: String(mainActivity.text || ''),
+    opcao_pelo_simples: typeof simples.optant === 'boolean' ? simples.optant : null,
+    data_opcao_pelo_simples: simples.since ? String(simples.since) : null,
+    data_exclusao_do_simples: null,
+    opcao_pelo_mei: typeof simei.optant === 'boolean' ? simei.optant : null,
+    data_opcao_pelo_mei: simei.since ? String(simei.since) : null,
+    data_exclusao_do_mei: null,
+    regime_tributario: [],
+    source: 'CNPJá (Open)',
+  };
+}
+
 async function fetchWithTimeout(url: string, timeoutMs = 9000): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -108,9 +137,26 @@ export async function GET(
     return NextResponse.json(cached.data, { status: 200 });
   }
 
-  const providers: Array<{ name: 'BrasilAPI' | 'MinhaReceita'; url: string }> = [
-    { name: 'BrasilAPI', url: `https://brasilapi.com.br/api/cnpj/v1/${cnpj}` },
-    { name: 'MinhaReceita', url: `https://minhareceita.org/${cnpj}` },
+  const providers: Array<{
+    name: 'BrasilAPI' | 'MinhaReceita' | 'CNPJá (Open)';
+    url: string;
+    parse: (raw: Record<string, unknown>) => CnpjTaxApiResponse;
+  }> = [
+    {
+      name: 'BrasilAPI',
+      url: `https://brasilapi.com.br/api/cnpj/v1/${cnpj}`,
+      parse: (raw) => normalizePayload(raw, 'BrasilAPI'),
+    },
+    {
+      name: 'MinhaReceita',
+      url: `https://minhareceita.org/${cnpj}`,
+      parse: (raw) => normalizePayload(raw, 'MinhaReceita'),
+    },
+    {
+      name: 'CNPJá (Open)',
+      url: `https://open.cnpja.com/office/${cnpj}`,
+      parse: (raw) => normalizeCnpjaPayload(raw),
+    },
   ];
 
   let lastStatus = 502;
@@ -122,7 +168,7 @@ export async function GET(
 
       if (res.ok) {
         const raw = (await res.json()) as Record<string, unknown>;
-        const normalized = normalizePayload(raw, provider.name);
+        const normalized = provider.parse(raw);
         memoryCache.set(cnpj, {
           expiresAt: Date.now() + CACHE_TTL_MS,
           data: normalized,
