@@ -1,0 +1,151 @@
+import { NextResponse } from 'next/server';
+
+export interface EcfRegimeEntry {
+  ano: number;
+  forma_de_tributacao: string;
+  quantidade_de_escrituracoes?: number;
+  cnpj_da_scp?: string | null;
+}
+
+export interface CnpjTaxApiResponse {
+  cnpj: string;
+  razao_social: string;
+  nome_fantasia: string;
+  uf: string;
+  municipio: string;
+  porte: string;
+  situacao_cadastral: string;
+  cnae_fiscal_descricao: string;
+  opcao_pelo_simples: boolean | null;
+  data_opcao_pelo_simples: string | null;
+  data_exclusao_do_simples: string | null;
+  opcao_pelo_mei: boolean | null;
+  data_opcao_pelo_mei: string | null;
+  data_exclusao_do_mei: string | null;
+  regime_tributario: EcfRegimeEntry[];
+  source: 'BrasilAPI' | 'MinhaReceita';
+}
+
+// Cache simples em memória no servidor (TTL 15 minutos) para evitar rate-limit em consultas repetidas
+const memoryCache = new Map<string, { expiresAt: number; data: CnpjTaxApiResponse }>();
+const CACHE_TTL_MS = 15 * 60 * 1000;
+
+function normalizePayload(
+  raw: Record<string, unknown>,
+  source: 'BrasilAPI' | 'MinhaReceita'
+): CnpjTaxApiResponse {
+  const regimeRaw = Array.isArray(raw.regime_tributario) ? raw.regime_tributario : [];
+  const regime_tributario: EcfRegimeEntry[] = regimeRaw
+    .map((entry: Record<string, unknown>) => ({
+      ano: Number(entry.ano) || 0,
+      forma_de_tributacao: String(entry.forma_de_tributacao || '').trim().toUpperCase(),
+      quantidade_de_escrituracoes: entry.quantidade_de_escrituracoes
+        ? Number(entry.quantidade_de_escrituracoes)
+        : undefined,
+      cnpj_da_scp: entry.cnpj_da_scp ? String(entry.cnpj_da_scp) : null,
+    }))
+    .filter((entry) => entry.ano > 0 && entry.forma_de_tributacao.length > 0)
+    .sort((a, b) => b.ano - a.ano);
+
+  return {
+    cnpj: String(raw.cnpj || '').replace(/\D/g, ''),
+    razao_social: String(raw.razao_social || ''),
+    nome_fantasia: String(raw.nome_fantasia || ''),
+    uf: String(raw.uf || ''),
+    municipio: String(raw.municipio || ''),
+    porte: String(raw.porte || ''),
+    situacao_cadastral: String(raw.descricao_situacao_cadastral || raw.situacao_cadastral || ''),
+    cnae_fiscal_descricao: String(raw.cnae_fiscal_descricao || ''),
+    opcao_pelo_simples:
+      typeof raw.opcao_pelo_simples === 'boolean' ? raw.opcao_pelo_simples : null,
+    data_opcao_pelo_simples: raw.data_opcao_pelo_simples
+      ? String(raw.data_opcao_pelo_simples)
+      : null,
+    data_exclusao_do_simples: raw.data_exclusao_do_simples
+      ? String(raw.data_exclusao_do_simples)
+      : null,
+    opcao_pelo_mei: typeof raw.opcao_pelo_mei === 'boolean' ? raw.opcao_pelo_mei : null,
+    data_opcao_pelo_mei: raw.data_opcao_pelo_mei ? String(raw.data_opcao_pelo_mei) : null,
+    data_exclusao_do_mei: raw.data_exclusao_do_mei ? String(raw.data_exclusao_do_mei) : null,
+    regime_tributario,
+    source,
+  };
+}
+
+async function fetchWithTimeout(url: string, timeoutMs = 9000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'SynergiaOS-TaxRegimeLookup/1.0',
+      },
+      cache: 'no-store',
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ cnpj: string }> }
+) {
+  const { cnpj: rawCnpj } = await context.params;
+  const cnpj = (rawCnpj || '').replace(/\D/g, '');
+
+  if (cnpj.length !== 14) {
+    return NextResponse.json(
+      { error: 'CNPJ inválido. Informe exatamente 14 dígitos numéricos.' },
+      { status: 400 }
+    );
+  }
+
+  const cached = memoryCache.get(cnpj);
+  if (cached && cached.expiresAt > Date.now()) {
+    return NextResponse.json(cached.data, { status: 200 });
+  }
+
+  const providers: Array<{ name: 'BrasilAPI' | 'MinhaReceita'; url: string }> = [
+    { name: 'BrasilAPI', url: `https://brasilapi.com.br/api/cnpj/v1/${cnpj}` },
+    { name: 'MinhaReceita', url: `https://minhareceita.org/${cnpj}` },
+  ];
+
+  let lastStatus = 502;
+  let lastError = 'Não foi possível consultar o CNPJ nas bases públicas no momento.';
+
+  for (const provider of providers) {
+    try {
+      const res = await fetchWithTimeout(provider.url);
+
+      if (res.ok) {
+        const raw = (await res.json()) as Record<string, unknown>;
+        const normalized = normalizePayload(raw, provider.name);
+        memoryCache.set(cnpj, {
+          expiresAt: Date.now() + CACHE_TTL_MS,
+          data: normalized,
+        });
+        return NextResponse.json(normalized, { status: 200 });
+      }
+
+      if (res.status === 404) {
+        lastStatus = 404;
+        lastError = 'CNPJ não encontrado na base da Receita Federal.';
+        // Tenta o próximo provedor caso seja atraso de sincronização
+        continue;
+      }
+
+      lastStatus = res.status;
+      lastError = `Serviço ${provider.name} retornou status ${res.status}.`;
+    } catch (err) {
+      lastError =
+        err instanceof Error && err.name === 'AbortError'
+          ? `Tempo limite excedido ao consultar ${provider.name}.`
+          : `Erro de conexão com ${provider.name}.`;
+    }
+  }
+
+  return NextResponse.json({ error: lastError }, { status: lastStatus });
+}

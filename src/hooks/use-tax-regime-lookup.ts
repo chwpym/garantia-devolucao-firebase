@@ -1,0 +1,399 @@
+'use client';
+
+import { useState, useMemo, useRef, useCallback } from 'react';
+import { useToast } from '@/hooks/use-toast';
+import { useNfeStore } from '@/store/use-nfe-store';
+import { parseNfeXml, type ParsedNfe } from '@/lib/nfe-parser';
+import type { CnpjTaxApiResponse } from '@/app/api/cnpj/[cnpj]/route';
+import {
+  buildTaxRegimeCsv,
+  cleanDigits,
+  extractCnpjsFromText,
+  type RegimeFilterValue,
+  type SupplierLookupRow,
+  type XmlSupplierInfo,
+} from '@/lib/tax-regime-types';
+import {
+  extractXmlSupplierInfo,
+  mergeXmlSupplierInfo,
+  resolveTaxRegime,
+} from '@/lib/tax-regime-utils';
+
+export interface BatchProgressState {
+  running: boolean;
+  completed: number;
+  total: number;
+}
+
+export function useTaxRegimeLookup() {
+  const { toast } = useToast();
+  const { allNfes } = useNfeStore();
+
+  const [rows, setRows] = useState<SupplierLookupRow[]>([]);
+  const [searchFilter, setSearchFilter] = useState('');
+  const [regimeFilter, setRegimeFilter] = useState<RegimeFilterValue>('ALL');
+  const [batchProgress, setBatchProgress] = useState<BatchProgressState>({
+    running: false,
+    completed: 0,
+    total: 0,
+  });
+
+  const cancelBatchRef = useRef(false);
+
+  const fetchSingleCnpj = useCallback(
+    async (
+      cnpj: string
+    ): Promise<{ ok: true; data: CnpjTaxApiResponse } | { ok: false; error: string }> => {
+      try {
+        const res = await fetch(`/api/cnpj/${cnpj}`);
+        const data = (await res.json()) as CnpjTaxApiResponse & { error?: string };
+        if (!res.ok) {
+          return { ok: false, error: data?.error || `Erro HTTP ${res.status}` };
+        }
+        return { ok: true, data };
+      } catch {
+        return { ok: false, error: 'Falha de rede ao consultar a API.' };
+      }
+    },
+    []
+  );
+
+  const runBatchApiLookups = useCallback(
+    async (cnpjsToFetch: string[]) => {
+      const uniqueList = Array.from(new Set(cnpjsToFetch));
+      if (uniqueList.length === 0) return;
+
+      cancelBatchRef.current = false;
+      setBatchProgress({ running: true, completed: 0, total: uniqueList.length });
+
+      setRows((prev) =>
+        prev.map((row) =>
+          uniqueList.includes(row.cnpj)
+            ? { ...row, status: 'loading', errorMessage: undefined }
+            : row
+        )
+      );
+
+      let completed = 0;
+      let cursor = 0;
+      const concurrency = 2;
+
+      const worker = async () => {
+        while (cursor < uniqueList.length) {
+          if (cancelBatchRef.current) break;
+          const cnpj = uniqueList[cursor++];
+          const result = await fetchSingleCnpj(cnpj);
+
+          setRows((prev) =>
+            prev.map((row) => {
+              if (row.cnpj !== cnpj) return row;
+              if (result.ok) {
+                return {
+                  ...row,
+                  status: 'done',
+                  api: result.data,
+                  errorMessage: undefined,
+                  resolved: resolveTaxRegime(row.xml, result.data),
+                };
+              }
+              return {
+                ...row,
+                status: 'error',
+                errorMessage: result.error,
+                resolved: resolveTaxRegime(row.xml, row.api),
+              };
+            })
+          );
+
+          completed++;
+          setBatchProgress({ running: true, completed, total: uniqueList.length });
+
+          if (cursor < uniqueList.length && !cancelBatchRef.current) {
+            await new Promise((r) => setTimeout(r, 280));
+          }
+        }
+      };
+
+      await Promise.all(
+        Array.from({ length: Math.min(concurrency, uniqueList.length) }, () => worker())
+      );
+
+      setBatchProgress((prev) => ({ ...prev, running: false }));
+    },
+    [fetchSingleCnpj]
+  );
+
+  const lookupSingleCnpj = useCallback(
+    async (rawInput: string): Promise<boolean> => {
+      const digits = cleanDigits(rawInput);
+      if (digits.length !== 14) {
+        toast({
+          variant: 'destructive',
+          title: 'CNPJ inválido',
+          description: 'Digite os 14 números do CNPJ para consultar.',
+        });
+        return false;
+      }
+
+      setRows((prev) => {
+        if (prev.some((r) => r.cnpj === digits)) return prev;
+        return [
+          {
+            cnpj: digits,
+            status: 'loading',
+            resolved: resolveTaxRegime(undefined, undefined),
+          },
+          ...prev,
+        ];
+      });
+
+      await runBatchApiLookups([digits]);
+      return true;
+    },
+    [runBatchApiLookups, toast]
+  );
+
+  const lookupBatchCnpjs = useCallback(
+    async (rawText: string): Promise<boolean> => {
+      const cnpjs = extractCnpjsFromText(rawText);
+      if (cnpjs.length === 0) {
+        toast({
+          variant: 'destructive',
+          title: 'Nenhum CNPJ encontrado',
+          description: 'Cole um ou mais CNPJs válidos (14 dígitos, com ou sem pontuação).',
+        });
+        return false;
+      }
+
+      const toFetch: string[] = [];
+      setRows((prev) => {
+        const map = new Map(prev.map((r) => [r.cnpj, r]));
+        for (const cnpj of cnpjs) {
+          const existing = map.get(cnpj);
+          if (!existing) {
+            map.set(cnpj, {
+              cnpj,
+              status: 'loading',
+              resolved: resolveTaxRegime(undefined, undefined),
+            });
+            toFetch.push(cnpj);
+          } else if (!existing.api) {
+            toFetch.push(cnpj);
+          }
+        }
+        return Array.from(map.values());
+      });
+
+      toast({
+        title: `${cnpjs.length} CNPJ(s) adicionado(s)`,
+        description:
+          toFetch.length > 0
+            ? `Consultando ${toFetch.length} fornecedor(es) na Receita/ECF...`
+            : 'Todos já estavam consultados na lista.',
+      });
+
+      if (toFetch.length > 0) await runBatchApiLookups(toFetch);
+      return true;
+    },
+    [runBatchApiLookups, toast]
+  );
+
+  const processParsedNfes = useCallback(
+    async (nfes: ParsedNfe[]) => {
+      const xmlByCnpj = new Map<string, XmlSupplierInfo>();
+      let skipped = 0;
+
+      for (const nfe of nfes) {
+        const info = extractXmlSupplierInfo(nfe);
+        if (!info) {
+          skipped++;
+          continue;
+        }
+        const existing = xmlByCnpj.get(info.cnpj);
+        xmlByCnpj.set(info.cnpj, existing ? mergeXmlSupplierInfo(existing, info) : info);
+      }
+
+      if (xmlByCnpj.size === 0) {
+        toast({
+          variant: 'destructive',
+          title: 'Nenhum fornecedor encontrado',
+          description: 'Verifique se os arquivos são XMLs válidos de NF-e (modelo 55).',
+        });
+        return;
+      }
+
+      const cnpjsToQuery: string[] = [];
+      setRows((prev) => {
+        const map = new Map(prev.map((r) => [r.cnpj, r]));
+        for (const [cnpj, xmlInfo] of xmlByCnpj.entries()) {
+          const existing = map.get(cnpj);
+          if (existing) {
+            const mergedXml = existing.xml
+              ? mergeXmlSupplierInfo(existing.xml, xmlInfo)
+              : xmlInfo;
+            map.set(cnpj, {
+              ...existing,
+              xml: mergedXml,
+              resolved: resolveTaxRegime(mergedXml, existing.api),
+            });
+            if (!existing.api) cnpjsToQuery.push(cnpj);
+          } else {
+            map.set(cnpj, {
+              cnpj,
+              status: 'loading',
+              xml: xmlInfo,
+              resolved: resolveTaxRegime(xmlInfo, undefined),
+            });
+            cnpjsToQuery.push(cnpj);
+          }
+        }
+        return Array.from(map.values());
+      });
+
+      toast({
+        title: `${xmlByCnpj.size} fornecedor(es) extraído(s) de ${nfes.length - skipped} XML(s)`,
+        description:
+          cnpjsToQuery.length > 0
+            ? 'Cruzando automaticamente com a base da Receita/ECF...'
+            : 'Cruzamento atualizado com os dados já consultados.',
+      });
+
+      if (cnpjsToQuery.length > 0) await runBatchApiLookups(cnpjsToQuery);
+    },
+    [runBatchApiLookups, toast]
+  );
+
+  const importXmlFiles = useCallback(
+    async (files: FileList | File[]) => {
+      const fileArray = Array.from(files).filter((f) => f.name.toLowerCase().endsWith('.xml'));
+      if (fileArray.length === 0) {
+        toast({
+          variant: 'destructive',
+          title: 'Arquivo inválido',
+          description: 'Selecione arquivos no formato .xml de NF-e.',
+        });
+        return;
+      }
+
+      const parsed: ParsedNfe[] = [];
+      let failed = 0;
+      for (const file of fileArray) {
+        try {
+          parsed.push(parseNfeXml(await file.text()));
+        } catch {
+          failed++;
+        }
+      }
+
+      if (failed > 0 && parsed.length > 0) {
+        toast({
+          title: `${failed} arquivo(s) ignorado(s)`,
+          description: 'Alguns XMLs não eram NF-e válidas (ex.: eventos/CC-e).',
+        });
+      }
+
+      if (parsed.length > 0) {
+        await processParsedNfes(parsed);
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Erro ao ler XMLs',
+          description: 'Nenhum arquivo continha uma estrutura válida de NF-e (<infNFe>).',
+        });
+      }
+    },
+    [processParsedNfes, toast]
+  );
+
+  const importLoadedNfes = useCallback(async () => {
+    if (allNfes.length > 0) await processParsedNfes(allNfes);
+  }, [allNfes, processParsedNfes]);
+
+  const removeRow = useCallback((cnpj: string) => {
+    setRows((prev) => prev.filter((r) => r.cnpj !== cnpj));
+  }, []);
+
+  const clearAll = useCallback(() => {
+    cancelBatchRef.current = true;
+    setBatchProgress({ running: false, completed: 0, total: 0 });
+    setRows([]);
+  }, []);
+
+  const cancelBatch = useCallback(() => {
+    cancelBatchRef.current = true;
+  }, []);
+
+  const exportCsv = useCallback(() => {
+    if (rows.length === 0) return;
+    const blob = new Blob([buildTaxRegimeCsv(rows)], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `regime-tributario-fornecedores-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast({
+      title: 'Planilha CSV exportada!',
+      description: `${rows.length} fornecedor(es) pronto(s) para abrir no Excel.`,
+    });
+  }, [rows, toast]);
+
+  const stats = useMemo(() => {
+    const counts = { total: rows.length, simples: 0, real: 0, presumido: 0, mei: 0, divergencias: 0 };
+    for (const r of rows) {
+      if (r.resolved.code === '1' || r.resolved.code === '2') counts.simples++;
+      else if (r.resolved.code === '3') counts.real++;
+      else if (r.resolved.code === '4') counts.presumido++;
+      else if (r.resolved.code === '5') counts.mei++;
+      if (r.resolved.hasDivergence) counts.divergencias++;
+    }
+    return counts;
+  }, [rows]);
+
+  const filteredRows = useMemo(() => {
+    return rows.filter((row) => {
+      if (regimeFilter === 'DIVERGENCE' && !row.resolved.hasDivergence) return false;
+      if (regimeFilter === 'SIMPLES' && row.resolved.code !== '1' && row.resolved.code !== '2') return false;
+      if (
+        regimeFilter !== 'ALL' &&
+        regimeFilter !== 'DIVERGENCE' &&
+        regimeFilter !== 'SIMPLES' &&
+        row.resolved.code !== regimeFilter
+      ) {
+        return false;
+      }
+      if (!searchFilter.trim()) return true;
+      const q = searchFilter.trim().toLowerCase();
+      const qDigits = cleanDigits(q);
+      const nome = (row.api?.razao_social || row.xml?.xNome || '').toLowerCase();
+      const fantasia = (row.api?.nome_fantasia || row.xml?.xFant || '').toLowerCase();
+      return (
+        nome.includes(q) ||
+        fantasia.includes(q) ||
+        (qDigits.length > 0 && row.cnpj.includes(qDigits)) ||
+        row.resolved.label.toLowerCase().includes(q)
+      );
+    });
+  }, [rows, regimeFilter, searchFilter]);
+
+  return {
+    rows,
+    filteredRows,
+    stats,
+    loadedNfeCount: allNfes.length,
+    batchProgress,
+    searchFilter,
+    setSearchFilter,
+    regimeFilter,
+    setRegimeFilter,
+    lookupSingleCnpj,
+    lookupBatchCnpjs,
+    importXmlFiles,
+    importLoadedNfes,
+    retryCnpj: (cnpj: string) => runBatchApiLookups([cnpj]),
+    removeRow,
+    clearAll,
+    cancelBatch,
+    exportCsv,
+  };
+}

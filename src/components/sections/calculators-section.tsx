@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { 
     Calculator, ShoppingCart, Percent, Plus, FileScan, Tag, 
     DivideCircle, Files, Microscope, ArrowLeft, Landmark, 
-    Replace, Info, ChevronRight, Sparkles, FileSearch, FileCheck2
+    Replace, Info, ChevronRight, Sparkles, FileSearch, FileCheck2, Building2
 } from 'lucide-react';
 import AveragePriceCalculator from '@/components/calculators/average-price-calculator';
 import BatchPricingCalculator from '@/components/calculators/batch-pricing-calculator';
@@ -22,9 +22,19 @@ import PurchaseSimulatorCalculator from '../calculators/purchase-simulator-calcu
 import NfeProductOriginCalculator from '../calculators/nfe-origin-calculator';
 import NfeItemLocatorCalculator from '../calculators/nfe-item-locator';
 import CcePdfGenerator from '../calculators/cce-pdf-generator';
+import TaxRegimeLookupCalculator from '../calculators/tax-regime-lookup-calculator';
 import { cn } from '@/lib/utils';
 
 const calculators = [
+  {
+    id: 'tax-regime-lookup',
+    icon: Building2,
+    title: 'Regime Tributário (XML + CNPJ)',
+    description: 'Consulta 2 em 1 (individual ou lote): identifica Simples, Real, Presumido ou MEI cruzando XML e Receita/ECF.',
+    component: TaxRegimeLookupCalculator,
+    color: 'text-primary',
+    bg: 'bg-primary/10'
+  },
   {
     id: 'cce-pdf-generator',
     icon: FileCheck2,

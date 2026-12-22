@@ -1,0 +1,121 @@
+'use client';
+
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
+import type { RegimeFilterValue, TaxRegimeStats } from '@/lib/tax-regime-types';
+import { Search, AlertTriangle, Trash2, FileSpreadsheet } from 'lucide-react';
+
+interface TaxRegimeFilterBarProps {
+  stats: TaxRegimeStats;
+  searchFilter: string;
+  onSearchFilterChange: (value: string) => void;
+  regimeFilter: RegimeFilterValue;
+  onRegimeFilterChange: (value: RegimeFilterValue) => void;
+  onClearAll: () => void;
+  onExportCsv: () => void;
+}
+
+export function TaxRegimeFilterBar({
+  stats,
+  searchFilter,
+  onSearchFilterChange,
+  regimeFilter,
+  onRegimeFilterChange,
+  onClearAll,
+  onExportCsv,
+}: TaxRegimeFilterBarProps) {
+  const toggleFilter = (target: RegimeFilterValue) => {
+    onRegimeFilterChange(regimeFilter === target ? 'ALL' : target);
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            variant={regimeFilter === 'ALL' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => onRegimeFilterChange('ALL')}
+            className="h-7 px-2.5 text-xs font-semibold"
+          >
+            Todos ({stats.total})
+          </Button>
+          <Button
+            variant={regimeFilter === '3' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => toggleFilter('3')}
+            className="h-7 px-2.5 text-xs font-semibold"
+          >
+            3 - Real ({stats.real})
+          </Button>
+          <Button
+            variant={regimeFilter === '4' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => toggleFilter('4')}
+            className="h-7 px-2.5 text-xs font-semibold"
+          >
+            4 - Presumido ({stats.presumido})
+          </Button>
+          <Button
+            variant={regimeFilter === 'SIMPLES' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => toggleFilter('SIMPLES')}
+            className="h-7 px-2.5 text-xs font-semibold"
+          >
+            1/2 - Simples ({stats.simples})
+          </Button>
+          <Button
+            variant={regimeFilter === '5' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => toggleFilter('5')}
+            className="h-7 px-2.5 text-xs font-semibold"
+          >
+            5 - MEI ({stats.mei})
+          </Button>
+          {stats.divergencias > 0 && (
+            <Button
+              variant={regimeFilter === 'DIVERGENCE' ? 'destructive' : 'outline'}
+              size="sm"
+              onClick={() => toggleFilter('DIVERGENCE')}
+              className={cn(
+                'h-7 px-2.5 text-xs font-semibold gap-1',
+                regimeFilter !== 'DIVERGENCE' &&
+                  'border-amber-500/40 text-amber-600 dark:text-amber-400'
+              )}
+            >
+              <AlertTriangle className="h-3 w-3" />
+              Divergências ({stats.divergencias})
+            </Button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={onExportCsv} className="h-8 text-xs font-semibold">
+            <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
+            Exportar CSV
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onClearAll}
+            className="h-8 text-xs font-semibold text-destructive hover:bg-destructive/10"
+          >
+            <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+            Limpar
+          </Button>
+        </div>
+      </div>
+
+      <div className="relative">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+        <Input
+          value={searchFilter}
+          onChange={(e) => onSearchFilterChange(e.target.value)}
+          placeholder="Filtrar por razão social, CNPJ ou regime..."
+          className="pl-8 h-8 text-xs"
+        />
+      </div>
+    </div>
+  );
+}

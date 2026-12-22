@@ -1,0 +1,221 @@
+import type { ParsedNfe } from '@/lib/nfe-parser';
+import type { CnpjTaxApiResponse } from '@/app/api/cnpj/[cnpj]/route';
+import {
+  cleanDigits,
+  ERP_LABELS,
+  type ErpRegimeCode,
+  type ResolvedRegime,
+  type XmlSupplierInfo,
+} from '@/lib/tax-regime-types';
+
+export function extractXmlSupplierInfo(nfe: ParsedNfe): XmlSupplierInfo | null {
+  const cnpj = cleanDigits(nfe.emit?.CNPJ || '');
+  if (cnpj.length !== 14) return null;
+
+  const pisSet = new Set<number>();
+  const cofinsSet = new Set<number>();
+  let realHits = 0;
+  let presumidoHits = 0;
+  let hasIbsCbs = (nfe.totals?.vIBS || 0) > 0 || (nfe.totals?.vCBS || 0) > 0;
+
+  for (const item of nfe.items || []) {
+    const pPis = Number(item.taxes?.pPIS || 0);
+    const pCofins = Number(item.taxes?.pCOFINS || 0);
+    if (pPis > 0) pisSet.add(Number(pPis.toFixed(2)));
+    if (pCofins > 0) cofinsSet.add(Number(pCofins.toFixed(2)));
+
+    if ((pPis >= 1.6 && pPis <= 1.7) || (pCofins >= 7.5 && pCofins <= 7.7)) realHits++;
+    else if ((pPis >= 0.6 && pPis <= 0.7) || (pCofins >= 2.95 && pCofins <= 3.05)) presumidoHits++;
+
+    if ((item.taxes?.vIBS || 0) > 0 || (item.taxes?.vCBS || 0) > 0) hasIbsCbs = true;
+  }
+
+  const pisCofinsHint =
+    realHits > 0 && realHits >= presumidoHits
+      ? 'LUCRO_REAL'
+      : presumidoHits > 0
+        ? 'LUCRO_PRESUMIDO'
+        : null;
+
+  const nNF = nfe.header?.nNF || 'S/N';
+  return {
+    cnpj,
+    xNome: nfe.emit.xNome || 'Fornecedor sem nome',
+    xFant: nfe.emit.xFant || undefined,
+    uf: nfe.emit.enderEmit?.UF || undefined,
+    municipio: nfe.emit.enderEmit?.xMun || undefined,
+    ie: nfe.emit.IE || undefined,
+    crt: (nfe.emit.CRT || '').trim(),
+    nNF,
+    dhEmi: nfe.header?.dhEmi || '',
+    xmlCount: 1,
+    nfNumbers: [nNF],
+    pisCofinsHint,
+    pisRates: Array.from(pisSet).sort((a, b) => a - b),
+    cofinsRates: Array.from(cofinsSet).sort((a, b) => a - b),
+    hasIbsCbs,
+    totalIbs: nfe.totals?.vIBS || 0,
+    totalCbs: nfe.totals?.vCBS || 0,
+  };
+}
+
+export function mergeXmlSupplierInfo(
+  existing: XmlSupplierInfo,
+  incoming: XmlSupplierInfo
+): XmlSupplierInfo {
+  const incomingIsNewer =
+    Boolean(incoming.dhEmi) && (!existing.dhEmi || incoming.dhEmi >= existing.dhEmi);
+  const primary = incomingIsNewer ? incoming : existing;
+  const secondary = incomingIsNewer ? existing : incoming;
+
+  return {
+    ...primary,
+    xmlCount: existing.xmlCount + incoming.xmlCount,
+    nfNumbers: Array.from(new Set([...existing.nfNumbers, ...incoming.nfNumbers])),
+    pisRates: Array.from(new Set([...existing.pisRates, ...incoming.pisRates])).sort((a, b) => a - b),
+    cofinsRates: Array.from(new Set([...existing.cofinsRates, ...incoming.cofinsRates])).sort((a, b) => a - b),
+    pisCofinsHint: primary.pisCofinsHint || secondary.pisCofinsHint,
+    hasIbsCbs: existing.hasIbsCbs || incoming.hasIbsCbs,
+    totalIbs: existing.totalIbs + incoming.totalIbs,
+    totalCbs: existing.totalCbs + incoming.totalCbs,
+  };
+}
+
+function makeResolved(
+  code: ErpRegimeCode,
+  confidence: ResolvedRegime['confidence'],
+  sourceSummary: string,
+  notes: string[],
+  hasDivergence = false
+): ResolvedRegime {
+  return { code, ...ERP_LABELS[code], confidence, sourceSummary, hasDivergence, notes };
+}
+
+function detectApiRegime(api?: CnpjTaxApiResponse): {
+  code: ErpRegimeCode | null;
+  ecfYear?: number;
+  ecfText?: string;
+} {
+  if (!api) return { code: null };
+  if (api.opcao_pelo_mei === true) return { code: '5' };
+  if (api.opcao_pelo_simples === true) return { code: '1' };
+
+  const latest = api.regime_tributario?.[0];
+  if (!latest) return { code: null };
+  const forma = latest.forma_de_tributacao.toUpperCase();
+  if (forma.includes('REAL')) return { code: '3', ecfYear: latest.ano, ecfText: latest.forma_de_tributacao };
+  if (forma.includes('PRESUMIDO')) return { code: '4', ecfYear: latest.ano, ecfText: latest.forma_de_tributacao };
+  if (forma.includes('ARBITRADO')) return { code: 'ARBITRADO', ecfYear: latest.ano, ecfText: latest.forma_de_tributacao };
+  if (forma.includes('IMUNE') || forma.includes('ISENT')) {
+    return { code: 'IMUNE_ISENTA', ecfYear: latest.ano, ecfText: latest.forma_de_tributacao };
+  }
+  return { code: null };
+}
+
+export function resolveTaxRegime(xml?: XmlSupplierInfo, api?: CnpjTaxApiResponse): ResolvedRegime {
+  const apiInfo = detectApiRegime(api);
+  const crt = xml?.crt || '';
+  const hintCode: ErpRegimeCode | null =
+    xml?.pisCofinsHint === 'LUCRO_REAL'
+      ? '3'
+      : xml?.pisCofinsHint === 'LUCRO_PRESUMIDO'
+        ? '4'
+        : null;
+
+  if (xml && api) {
+    if (crt === '2') {
+      const div = api.opcao_pelo_simples === false;
+      return makeResolved('2', div ? 'atencao' : 'alta', div ? 'Divergência: XML × Receita' : 'XML (CRT 2) + Receita', [
+        div
+          ? 'XML informa CRT 2 (Excesso de Sublimite), mas a Receita indica não optante pelo Simples.'
+          : 'Confirmado pelo XML (CRT 2) e optante pelo Simples na Receita Federal.',
+      ], div);
+    }
+    if (crt === '4') {
+      const div = api.opcao_pelo_mei === false;
+      return makeResolved('5', div ? 'atencao' : 'alta', div ? 'Divergência: XML × Receita' : 'XML (CRT 4) + Receita', [
+        div
+          ? 'XML informa CRT 4 (MEI), mas o cadastro da Receita não indica MEI ativo.'
+          : 'MEI confirmado no XML (CRT 4) e na Receita Federal.',
+      ], div);
+    }
+    if (crt === '1') {
+      if (api.opcao_pelo_mei === true) {
+        return makeResolved('5', 'atencao', 'Atenção: XML CRT 1 × Receita MEI', [
+          'XML veio com CRT 1 (Simples), porém o cadastro da Receita aponta MEI ativo (opção 5).',
+        ], true);
+      }
+      const div = api.opcao_pelo_simples === false;
+      return makeResolved('1', div ? 'atencao' : 'alta', div ? 'Divergência: XML × Receita' : 'XML (CRT 1) + Receita', [
+        div
+          ? 'XML informa CRT 1 (Simples Nacional), mas na Receita consta como não optante.'
+          : 'Simples Nacional confirmado no XML (CRT 1) e na Receita Federal.',
+      ], div);
+    }
+    if (crt === '3') {
+      if (apiInfo.code === '1' || apiInfo.code === '5') {
+        const notes = [`XML emitido com CRT 3 (Normal), mas a Receita ainda aponta ${ERP_LABELS[apiInfo.code].shortLabel}.`];
+        if (hintCode) notes.push(`PIS/COFINS do XML sugere ${ERP_LABELS[hintCode].shortLabel}.`);
+        return makeResolved(hintCode || 'INDEFINIDO', 'atencao', 'Divergência: XML CRT 3 × Receita Simples', notes, true);
+      }
+      if (apiInfo.code === '3' || apiInfo.code === '4') {
+        if (hintCode && hintCode === apiInfo.code) {
+          return makeResolved(apiInfo.code, 'alta', `XML + ECF ${apiInfo.ecfYear} (Confirmado)`, [
+            `Confirmado em 3 camadas: XML CRT 3 + PIS/COFINS compatível + ECF ${apiInfo.ecfYear} (${apiInfo.ecfText}).`,
+          ]);
+        }
+        if (hintCode && hintCode !== apiInfo.code) {
+          return makeResolved(apiInfo.code, 'atencao', `Atenção: ECF ${apiInfo.ecfYear} × PIS/COFINS XML`, [
+            `ECF ${apiInfo.ecfYear} aponta ${apiInfo.ecfText}, mas o PIS/COFINS do XML sugere ${ERP_LABELS[hintCode].shortLabel}.`,
+          ], true);
+        }
+        return makeResolved(apiInfo.code, 'alta', `XML (CRT 3) + ECF ${apiInfo.ecfYear}`, [
+          `XML informa CRT 3 (Regime Normal) e a última ECF (${apiInfo.ecfYear}) indica ${apiInfo.ecfText}.`,
+        ]);
+      }
+      if (apiInfo.code === 'IMUNE_ISENTA' || apiInfo.code === 'ARBITRADO') {
+        return makeResolved(apiInfo.code, 'media', `XML + ECF ${apiInfo.ecfYear}`, [
+          `XML CRT 3 + ECF ${apiInfo.ecfYear} (${apiInfo.ecfText}).`,
+        ]);
+      }
+      if (hintCode) {
+        return makeResolved(hintCode, 'media', 'XML (CRT 3 + PIS/COFINS)', [
+          `Sem histórico de ECF na Receita. Inferido como ${ERP_LABELS[hintCode].shortLabel} pelas alíquotas de PIS/COFINS do XML.`,
+        ]);
+      }
+      return makeResolved('INDEFINIDO', 'indefinido', 'CRT 3 sem ECF/PIS-COFINS', [
+        'XML informa CRT 3 (Regime Normal), mas não há histórico de ECF nem alíquota de PIS/COFINS destacada nesta nota.',
+      ]);
+    }
+  }
+
+  if (api) {
+    if (apiInfo.code === '5') return makeResolved('5', 'alta', `Receita (${api.source})`, ['Optante pelo SIMEI (MEI) na Receita Federal.']);
+    if (apiInfo.code === '1') {
+      return makeResolved('1', 'alta', `Receita (${api.source})`, [
+        'Optante pelo Simples Nacional. (Para confirmar Excesso de Sublimite — opção 2 — importe o XML.)',
+      ]);
+    }
+    if (apiInfo.code) {
+      return makeResolved(apiInfo.code, 'media', `ECF ${apiInfo.ecfYear} (${api.source})`, [
+        `Identificado pela última ECF (${apiInfo.ecfYear}: ${apiInfo.ecfText}). Importe um XML recente para confirmar o ano atual.`,
+      ]);
+    }
+    return makeResolved('INDEFINIDO', 'indefinido', `Receita sem ECF (${api.source})`, [
+      'Não optante pelo Simples/MEI e sem histórico de ECF disponível na base aberta. Importe um XML ou confirme com o fornecedor.',
+    ]);
+  }
+
+  if (xml) {
+    if (crt === '1') return makeResolved('1', 'media', 'Apenas XML (CRT 1)', ['Identificado pelo XML (CRT 1 — Simples Nacional).']);
+    if (crt === '2') return makeResolved('2', 'alta', 'Apenas XML (CRT 2)', ['Identificado pelo XML (CRT 2 — Excesso de Sublimite).']);
+    if (crt === '4') return makeResolved('5', 'alta', 'Apenas XML (CRT 4)', ['Identificado pelo XML (CRT 4 — MEI).']);
+    if (crt === '3' && hintCode) {
+      return makeResolved(hintCode, 'media', 'Apenas XML (PIS/COFINS)', [
+        `XML CRT 3 com indício de ${ERP_LABELS[hintCode].shortLabel} pelas alíquotas de PIS/COFINS.`,
+      ]);
+    }
+  }
+
+  return makeResolved('INDEFINIDO', 'indefinido', 'Aguardando dados', []);
+}
