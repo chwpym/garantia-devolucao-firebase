@@ -66,6 +66,7 @@ export default function TaxRegimeLookupCalculator() {
 
         {rows.length > 0 && (
           <TaxRegimeResultsTable
+            allRows={rows}
             rows={filteredRows}
             stats={stats}
             searchFilter={searchFilter}

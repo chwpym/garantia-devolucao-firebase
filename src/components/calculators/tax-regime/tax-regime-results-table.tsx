@@ -17,6 +17,7 @@ import { useToast } from '@/hooks/use-toast';
 import { cn, formatCpfCnpj } from '@/lib/utils';
 import {
   getRegimeBadgeStyle,
+  type ErpRegimeCode,
   type RegimeFilterValue,
   type SupplierLookupRow,
   type TaxRegimeStats,
@@ -38,6 +39,7 @@ import {
 } from 'lucide-react';
 
 interface TaxRegimeResultsTableProps {
+  allRows: SupplierLookupRow[];
   rows: SupplierLookupRow[];
   stats: TaxRegimeStats;
   searchFilter: string;
@@ -48,11 +50,12 @@ interface TaxRegimeResultsTableProps {
   onRemoveRow: (cnpj: string) => void;
   onClearAll: () => void;
   onExportCsv: () => void;
-  onExportPdf: () => void;
+  onExportPdf: (selectedCodes: ErpRegimeCode[]) => void;
   onExportSimplesXlsx: () => void;
 }
 
 export function TaxRegimeResultsTable({
+  allRows,
   rows,
   stats,
   searchFilter,
@@ -81,6 +84,7 @@ export function TaxRegimeResultsTable({
     <Card className="border-border shadow-sm rounded-2xl overflow-hidden">
       <CardContent className="p-4 space-y-3">
         <TaxRegimeFilterBar
+          allRows={allRows}
           stats={stats}
           searchFilter={searchFilter}
           onSearchFilterChange={onSearchFilterChange}

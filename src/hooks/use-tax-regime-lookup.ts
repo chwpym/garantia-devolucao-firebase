@@ -15,6 +15,7 @@ import {
   buildTaxRegimeCsv,
   cleanDigits,
   extractCnpjsFromText,
+  type ErpRegimeCode,
   type ImportedSupplierMeta,
   type RegimeFilterValue,
   type SupplierLookupRow,
@@ -517,15 +518,35 @@ export function useTaxRegimeLookup() {
     });
   }, [rows, regimeFilter, searchFilter]);
 
-  const exportPdf = useCallback(() => {
-    const target = filteredRows.length > 0 ? filteredRows : rows;
-    if (target.length === 0) return;
-    exportTaxRegimePdf(target, stats);
-    toast({
-      title: 'PDF gerado com sucesso!',
-      description: `${target.length} fornecedor(es) exportado(s) em A4 paisagem.`,
-    });
-  }, [filteredRows, rows, stats, toast]);
+  const exportPdf = useCallback(
+    (selectedCodes?: ErpRegimeCode[]) => {
+      const target =
+        selectedCodes && selectedCodes.length > 0
+          ? rows.filter((r) => selectedCodes.includes(r.resolved.code))
+          : filteredRows.length > 0
+            ? filteredRows
+            : rows;
+
+      if (target.length === 0) return;
+
+      const pdfStats = {
+        total: target.length,
+        simples: target.filter((r) => r.resolved.code === '1' || r.resolved.code === '2').length,
+        real: target.filter((r) => r.resolved.code === '3').length,
+        presumido: target.filter((r) => r.resolved.code === '4').length,
+        mei: target.filter((r) => r.resolved.code === '5').length,
+        pf: target.filter((r) => r.resolved.code === '8').length,
+        divergencias: target.filter((r) => r.resolved.hasDivergence).length,
+      };
+
+      exportTaxRegimePdf(target, pdfStats);
+      toast({
+        title: 'PDF gerado com sucesso!',
+        description: `${target.length} registro(s) exportado(s) em A4 paisagem.`,
+      });
+    },
+    [filteredRows, rows, toast]
+  );
 
   const exportSimplesXlsx = useCallback(() => {
     const count = exportErpSimplesXlsx(rows);

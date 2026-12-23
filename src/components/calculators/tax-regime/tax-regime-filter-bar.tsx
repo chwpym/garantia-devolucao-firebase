@@ -3,10 +3,17 @@
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import type { RegimeFilterValue, TaxRegimeStats } from '@/lib/tax-regime-types';
-import { Search, AlertTriangle, Trash2, FileSpreadsheet, FileText } from 'lucide-react';
+import type {
+  ErpRegimeCode,
+  RegimeFilterValue,
+  SupplierLookupRow,
+  TaxRegimeStats,
+} from '@/lib/tax-regime-types';
+import { TaxRegimePdfPopover } from '@/components/calculators/tax-regime/tax-regime-pdf-popover';
+import { Search, AlertTriangle, Trash2, FileSpreadsheet } from 'lucide-react';
 
 interface TaxRegimeFilterBarProps {
+  allRows: SupplierLookupRow[];
   stats: TaxRegimeStats;
   searchFilter: string;
   onSearchFilterChange: (value: string) => void;
@@ -14,11 +21,12 @@ interface TaxRegimeFilterBarProps {
   onRegimeFilterChange: (value: RegimeFilterValue) => void;
   onClearAll: () => void;
   onExportCsv: () => void;
-  onExportPdf: () => void;
+  onExportPdf: (selectedCodes: ErpRegimeCode[]) => void;
   onExportSimplesXlsx: () => void;
 }
 
 export function TaxRegimeFilterBar({
+  allRows,
   stats,
   searchFilter,
   onSearchFilterChange,
@@ -116,10 +124,7 @@ export function TaxRegimeFilterBar({
             <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
             XLSX Simples ({stats.simples})
           </Button>
-          <Button variant="outline" size="sm" onClick={onExportPdf} className="h-8 text-xs font-semibold">
-            <FileText className="mr-1.5 h-3.5 w-3.5 text-rose-600" />
-            Exportar PDF
-          </Button>
+          <TaxRegimePdfPopover rows={allRows} onGeneratePdf={onExportPdf} />
           <Button variant="outline" size="sm" onClick={onExportCsv} className="h-8 text-xs font-semibold">
             <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
             Exportar CSV
