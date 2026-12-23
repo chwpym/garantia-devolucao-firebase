@@ -8,6 +8,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
 import { cn, formatCpfCnpj } from '@/lib/utils';
 import { extractCnpjsFromText, getRegimeBadgeStyle } from '@/lib/tax-regime-types';
 import type { FileImportOptions } from '@/lib/tax-regime-file-import';
@@ -20,6 +27,7 @@ import {
   ListChecks,
   Info,
   FileSpreadsheet,
+  BookOpen,
 } from 'lucide-react';
 
 interface TaxRegimeInputPanelProps {
@@ -266,9 +274,81 @@ export function TaxRegimeInputPanel({
       <Card className="lg:col-span-4 border-border shadow-sm rounded-2xl bg-muted/20">
         <CardContent className="p-4 flex flex-col justify-between h-full gap-3">
           <div className="space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-foreground">
-              <Info className="h-3.5 w-3.5 text-primary" />
-              Mapa de Opções do ERP
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-foreground">
+                <Info className="h-3.5 w-3.5 text-primary" />
+                Mapa de Opções do ERP
+              </div>
+              <Dialog>
+                <DialogTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-6 px-2 text-[11px] font-semibold gap-1 border-primary/30 text-primary hover:bg-primary/10"
+                  >
+                    <BookOpen className="h-3 w-3" />
+                    Cola Rápida
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="max-w-xl">
+                  <DialogHeader>
+                    <DialogTitle className="text-base font-bold">
+                      Cola Rápida — Consulta do Simples Nacional (Reforma Tributária)
+                    </DialogTitle>
+                  </DialogHeader>
+                  <div className="space-y-3 text-xs">
+                    <div className="rounded-lg border border-border overflow-hidden">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-muted/50 border-b border-border">
+                            <th className="p-2 font-bold">No site do Simples Nacional</th>
+                            <th className="p-2 font-bold">O que marcar no ERP</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/60">
+                          <tr>
+                            <td className="p-2"><strong>Simples:</strong> Optante + <strong>SIMEI:</strong> Enquadrado</td>
+                            <td className="p-2 font-semibold text-amber-600 dark:text-amber-400">5 - MEI</td>
+                          </tr>
+                          <tr>
+                            <td className="p-2"><strong>Simples:</strong> Optante + <strong>IBS/CBS:</strong> Não optante</td>
+                            <td className="p-2 font-semibold text-emerald-600 dark:text-emerald-400">
+                              1 - Simples Nacional + checkbox IBS/CBS <u>DESMARCADO</u>
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="p-2"><strong>Simples:</strong> Optante + <strong>IBS/CBS:</strong> Optante</td>
+                            <td className="p-2 font-semibold text-teal-600 dark:text-teal-400">
+                              1 - Simples Nacional + checkbox IBS/CBS <u>MARCADO</u> (Híbrido)
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="p-2"><strong>Simples:</strong> NÃO optante</td>
+                            <td className="p-2 font-semibold text-blue-600 dark:text-blue-400">
+                              3 - Lucro Real ou 4 - Lucro Presumido (checkbox fica travado)
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="p-2"><strong>Pessoa Física (CPF)</strong></td>
+                            <td className="p-2 font-semibold text-cyan-600 dark:text-cyan-400">
+                              8 - Não contribuinte / Pessoa física
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="rounded-lg bg-muted/40 border border-border/60 p-3 space-y-1.5 text-[11px] text-muted-foreground leading-relaxed">
+                      <p>
+                        <strong className="text-foreground">Filiais:</strong> a opção pelo Simples Nacional e a ECF da Receita valem para a <strong>Matriz e todas as filiais</strong>.
+                      </p>
+                      <p>
+                        <strong className="text-foreground">Simples tradicional vs. Híbrido:</strong> <em>Não optante</em> pelo Regime Regular de IBS/CBS significa que a empresa paga tudo dentro do DAS (checkbox desmarcado). Só marque o checkbox de Simples Híbrido se aparecer <strong>Optante</strong> para IBS/CBS.
+                      </p>
+                    </div>
+                  </div>
+                </DialogContent>
+              </Dialog>
             </div>
             <div className="space-y-1 text-xs">
               {ERP_LEGEND_ITEMS.map((item) => (
