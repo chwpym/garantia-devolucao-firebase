@@ -20,6 +20,7 @@ export default function TaxRegimeLookupCalculator() {
     setRegimeFilter,
     lookupSingleCnpj,
     lookupBatchCnpjs,
+    importCnpjListFile,
     importXmlFiles,
     importLoadedNfes,
     retryCnpj,
@@ -37,6 +38,7 @@ export default function TaxRegimeLookupCalculator() {
           loadedNfeCount={loadedNfeCount}
           onLookupSingleCnpj={lookupSingleCnpj}
           onLookupBatchCnpjs={lookupBatchCnpjs}
+          onImportCnpjListFile={importCnpjListFile}
           onImportXmlFiles={importXmlFiles}
           onImportLoadedNfes={importLoadedNfes}
         />

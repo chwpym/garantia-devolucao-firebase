@@ -6,9 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn, formatCpfCnpj } from '@/lib/utils';
 import { extractCnpjsFromText, getRegimeBadgeStyle } from '@/lib/tax-regime-types';
+import type { FileImportOptions } from '@/lib/tax-regime-file-import';
 import {
   Search,
   Upload,
@@ -17,6 +19,7 @@ import {
   ExternalLink,
   ListChecks,
   Info,
+  FileSpreadsheet,
 } from 'lucide-react';
 
 interface TaxRegimeInputPanelProps {
@@ -24,6 +27,7 @@ interface TaxRegimeInputPanelProps {
   loadedNfeCount: number;
   onLookupSingleCnpj: (cnpj: string) => Promise<boolean>;
   onLookupBatchCnpjs: (text: string) => Promise<boolean>;
+  onImportCnpjListFile: (file: File, options: FileImportOptions) => Promise<void>;
   onImportXmlFiles: (files: FileList | File[]) => Promise<void>;
   onImportLoadedNfes: () => Promise<void>;
 }
@@ -41,13 +45,17 @@ export function TaxRegimeInputPanel({
   loadedNfeCount,
   onLookupSingleCnpj,
   onLookupBatchCnpjs,
+  onImportCnpjListFile,
   onImportXmlFiles,
   onImportLoadedNfes,
 }: TaxRegimeInputPanelProps) {
   const [singleCnpj, setSingleCnpj] = useState('');
   const [batchCnpjsText, setBatchCnpjsText] = useState('');
+  const [onlySuppliers, setOnlySuppliers] = useState(true);
+  const [onlyWithoutRegime, setOnlyWithoutRegime] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cnpjFileInputRef = useRef<HTMLInputElement>(null);
 
   const handleSingleSubmit = async () => {
     const ok = await onLookupSingleCnpj(singleCnpj);
@@ -184,7 +192,47 @@ export function TaxRegimeInputPanel({
                   placeholder={'33.000.167/0001-01\n00.000.000/0001-91\n...'}
                   className="min-h-[76px] text-xs font-mono resize-y"
                 />
-                <div className="flex justify-end">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <input
+                      ref={cnpjFileInputRef}
+                      type="file"
+                      accept=".txt,.csv,.xls,.xlsx"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          onImportCnpjListFile(file, { onlySuppliers, onlyWithoutRegime });
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={isRunning}
+                      onClick={() => cnpjFileInputRef.current?.click()}
+                      className="h-8 text-xs font-semibold"
+                    >
+                      <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
+                      Importar arquivo (.TXT, .CSV, .XLS, .XLSX)
+                    </Button>
+
+                    <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground cursor-pointer select-none">
+                      <Checkbox
+                        checked={onlySuppliers}
+                        onCheckedChange={(v) => setOnlySuppliers(Boolean(v))}
+                      />
+                      Somente Fornecedores
+                    </label>
+                    <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground cursor-pointer select-none">
+                      <Checkbox
+                        checked={onlyWithoutRegime}
+                        onCheckedChange={(v) => setOnlyWithoutRegime(Boolean(v))}
+                      />
+                      Somente sem Regime
+                    </label>
+                  </div>
                   <Button
                     variant="secondary"
                     size="sm"

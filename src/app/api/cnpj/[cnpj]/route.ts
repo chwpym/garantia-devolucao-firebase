@@ -23,6 +23,7 @@ export interface CnpjTaxApiResponse {
   data_opcao_pelo_mei: string | null;
   data_exclusao_do_mei: string | null;
   regime_tributario: EcfRegimeEntry[];
+  ecf_from_matriz?: string | null;
   source: 'BrasilAPI' | 'MinhaReceita' | 'CNPJá (Open)';
 }
 
@@ -118,23 +119,32 @@ async function fetchWithTimeout(url: string, timeoutMs = 9000): Promise<Response
   }
 }
 
-export async function GET(
-  _request: Request,
-  context: { params: Promise<{ cnpj: string }> }
-) {
-  const { cnpj: rawCnpj } = await context.params;
-  const cnpj = (rawCnpj || '').replace(/\D/g, '');
+function computeMatrizCnpj(cnpj14: string): string | null {
+  if (cnpj14.length !== 14) return null;
+  // Já é matriz (/0001)
+  if (cnpj14.slice(8, 12) === '0001') return null;
 
-  if (cnpj.length !== 14) {
-    return NextResponse.json(
-      { error: 'CNPJ inválido. Informe exatamente 14 dígitos numéricos.' },
-      { status: 400 }
-    );
-  }
+  const base12 = cnpj14.slice(0, 8) + '0001';
+  const w1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  let sum1 = 0;
+  for (let i = 0; i < 12; i++) sum1 += Number(base12[i]) * w1[i];
+  const d1 = sum1 % 11 < 2 ? 0 : 11 - (sum1 % 11);
 
+  const base13 = base12 + String(d1);
+  const w2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  let sum2 = 0;
+  for (let i = 0; i < 13; i++) sum2 += Number(base13[i]) * w2[i];
+  const d2 = sum2 % 11 < 2 ? 0 : 11 - (sum2 % 11);
+
+  return `${base13}${d2}`;
+}
+
+async function fetchCnpjDirect(
+  cnpj: string
+): Promise<{ ok: true; data: CnpjTaxApiResponse } | { ok: false; status: number; error: string }> {
   const cached = memoryCache.get(cnpj);
   if (cached && cached.expiresAt > Date.now()) {
-    return NextResponse.json(cached.data, { status: 200 });
+    return { ok: true, data: cached.data };
   }
 
   const providers: Array<{
@@ -173,13 +183,12 @@ export async function GET(
           expiresAt: Date.now() + CACHE_TTL_MS,
           data: normalized,
         });
-        return NextResponse.json(normalized, { status: 200 });
+        return { ok: true, data: normalized };
       }
 
       if (res.status === 404) {
         lastStatus = 404;
         lastError = 'CNPJ não encontrado na base da Receita Federal.';
-        // Tenta o próximo provedor caso seja atraso de sincronização
         continue;
       }
 
@@ -193,5 +202,54 @@ export async function GET(
     }
   }
 
-  return NextResponse.json({ error: lastError }, { status: lastStatus });
+  return { ok: false, status: lastStatus, error: lastError };
+}
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ cnpj: string }> }
+) {
+  const { cnpj: rawCnpj } = await context.params;
+  const cnpj = (rawCnpj || '').replace(/\D/g, '');
+
+  if (cnpj.length !== 14) {
+    return NextResponse.json(
+      { error: 'CNPJ inválido. Informe exatamente 14 dígitos numéricos.' },
+      { status: 400 }
+    );
+  }
+
+  const result = await fetchCnpjDirect(cnpj);
+  if (!result.ok) {
+    return NextResponse.json({ error: result.error }, { status: result.status });
+  }
+
+  let data = result.data;
+
+  // Filiais (/0002, /0027, etc.) não entregam ECF própria — a Receita registra na Matriz (/0001).
+  // Se não for Simples/MEI e vier sem ECF, consulta automaticamente a Matriz para herdar o regime.
+  const needsMatrizEcf =
+    data.opcao_pelo_simples !== true &&
+    data.opcao_pelo_mei !== true &&
+    data.regime_tributario.length === 0;
+
+  if (needsMatrizEcf) {
+    const matrizCnpj = computeMatrizCnpj(cnpj);
+    if (matrizCnpj) {
+      const matrizRes = await fetchCnpjDirect(matrizCnpj);
+      if (matrizRes.ok && matrizRes.data.regime_tributario.length > 0) {
+        data = {
+          ...data,
+          regime_tributario: matrizRes.data.regime_tributario,
+          ecf_from_matriz: matrizCnpj,
+        };
+        memoryCache.set(cnpj, {
+          expiresAt: Date.now() + CACHE_TTL_MS,
+          data,
+        });
+      }
+    }
+  }
+
+  return NextResponse.json(data, { status: 200 });
 }

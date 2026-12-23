@@ -110,7 +110,8 @@ export function TaxRegimeResultsTable({
                 rows.map((row) => {
                   const isExpanded = !!expandedCnpjs[row.cnpj];
                   const latestEcf = row.api?.regime_tributario?.[0];
-                  const displayName = row.api?.razao_social || row.xml?.xNome || 'Consultando...';
+                  const displayName =
+                    row.api?.razao_social || row.xml?.xNome || row.erpName || 'Consultando...';
                   const displayUf = row.api?.uf || row.xml?.uf || '';
 
                   return (
@@ -135,9 +136,16 @@ export function TaxRegimeResultsTable({
                         </TableCell>
 
                         <TableCell className="py-2.5">
-                          <div className="space-y-0.5 max-w-[260px]">
-                            <div className="text-xs font-semibold text-foreground truncate" title={displayName}>
-                              {displayName}
+                          <div className="space-y-0.5 max-w-[280px]">
+                            <div className="flex items-center gap-1.5">
+                              {row.erpCode && (
+                                <Badge variant="outline" className="text-[10px] font-mono px-1.5 py-0 h-4 shrink-0">
+                                  {row.erpCode}
+                                </Badge>
+                              )}
+                              <span className="text-xs font-semibold text-foreground truncate" title={displayName}>
+                                {displayName}
+                              </span>
                             </div>
                             <div className="flex items-center gap-1.5 text-[11px] font-mono text-muted-foreground">
                               <span>{formatCpfCnpj(row.cnpj)}</span>
@@ -243,14 +251,28 @@ export function TaxRegimeResultsTable({
                               ) : row.api.opcao_pelo_simples ? (
                                 <span className="font-semibold text-emerald-600 dark:text-emerald-400">Simples Ativo</span>
                               ) : latestEcf ? (
-                                <span className="font-semibold text-foreground">
-                                  {latestEcf.ano}: {latestEcf.forma_de_tributacao}
-                                </span>
+                                <div className="space-y-0.5">
+                                  <span className="font-semibold text-foreground">
+                                    {latestEcf.ano}: {latestEcf.forma_de_tributacao}
+                                  </span>
+                                  {row.api.ecf_from_matriz && (
+                                    <div className="text-[10px] text-primary font-medium">
+                                      via Matriz ({formatCpfCnpj(row.api.ecf_from_matriz)})
+                                    </div>
+                                  )}
+                                </div>
                               ) : (
                                 <span className="text-muted-foreground">Sem ECF</span>
                               )}
                               {row.api.situacao_cadastral && (
-                                <div className="text-[10px] text-muted-foreground uppercase">
+                                <div
+                                  className={cn(
+                                    'text-[10px] uppercase',
+                                    row.api.situacao_cadastral.toUpperCase() === 'ATIVA'
+                                      ? 'text-muted-foreground'
+                                      : 'text-destructive font-bold'
+                                  )}
+                                >
                                   Situação: {row.api.situacao_cadastral}
                                 </div>
                               )}

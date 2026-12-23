@@ -43,10 +43,22 @@ export interface ResolvedRegime {
   notes: string[];
 }
 
+export interface ImportedSupplierMeta {
+  cnpj: string;
+  erpCode?: string;
+  erpName?: string;
+  personType?: string;
+  currentErpRegime?: string;
+}
+
 export interface SupplierLookupRow {
   cnpj: string;
   status: 'idle' | 'loading' | 'done' | 'error';
   errorMessage?: string;
+  erpCode?: string;
+  erpName?: string;
+  personType?: string;
+  currentErpRegime?: string;
   xml?: XmlSupplierInfo;
   api?: CnpjTaxApiResponse;
   resolved: ResolvedRegime;
@@ -124,10 +136,12 @@ export function getRegimeBadgeStyle(code: ErpRegimeCode): string {
 
 export function buildTaxRegimeCsv(rows: SupplierLookupRow[]): string {
   const header = [
-    'CNPJ', 'Razão Social', 'UF', 'Opção ERP (Regime Tributário)',
+    'Código ERP', 'CNPJ', 'Razão Social', 'Tipo Pessoa', 'UF',
+    'Opção ERP (Regime Tributário)', 'Regime Atual no Arquivo',
     'Origem / Confiança', 'Divergência', 'CRT XML', 'Indício PIS/COFINS XML',
-    'Última ECF (Ano)', 'Última ECF (Regime)', 'Simples Nacional (RFB)',
-    'MEI (RFB)', 'Possui IBS/CBS no XML', 'Observações',
+    'Última ECF (Ano)', 'Última ECF (Regime)', 'ECF via Matriz',
+    'Simples Nacional (RFB)', 'MEI (RFB)', 'Situação Cadastral',
+    'Possui IBS/CBS no XML', 'Observações',
   ];
   const esc = (v: string | number | boolean | undefined | null) =>
     `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -135,10 +149,13 @@ export function buildTaxRegimeCsv(rows: SupplierLookupRow[]): string {
   const lines = rows.map((row) => {
     const ecf = row.api?.regime_tributario?.[0];
     return [
+      row.erpCode || '',
       formatCpfCnpj(row.cnpj),
-      row.api?.razao_social || row.xml?.xNome || '',
+      row.api?.razao_social || row.xml?.xNome || row.erpName || '',
+      row.personType || '',
       row.api?.uf || row.xml?.uf || '',
       row.resolved.label,
+      row.currentErpRegime || '',
       row.resolved.sourceSummary,
       row.resolved.hasDivergence ? 'SIM' : 'NÃO',
       row.xml?.crt || '',
@@ -149,8 +166,10 @@ export function buildTaxRegimeCsv(rows: SupplierLookupRow[]): string {
           : '',
       ecf?.ano || '',
       ecf?.forma_de_tributacao || '',
+      row.api?.ecf_from_matriz ? formatCpfCnpj(row.api.ecf_from_matriz) : '',
       row.api?.opcao_pelo_simples === true ? 'SIM' : row.api?.opcao_pelo_simples === false ? 'NÃO' : '',
       row.api?.opcao_pelo_mei === true ? 'SIM' : row.api?.opcao_pelo_mei === false ? 'NÃO' : '',
+      row.api?.situacao_cadastral || '',
       row.xml ? (row.xml.hasIbsCbs ? 'SIM' : 'NÃO') : '',
       row.resolved.notes.join(' | '),
     ].map(esc).join(';');

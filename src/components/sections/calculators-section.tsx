@@ -211,7 +211,7 @@ export default function CalculatorsSection() {
                 </div>
                 <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                        <h1 className="text-2xl md:text-3xl font-semibold tracking-tight">Fiscal Calculator Suite</h1>
+                        <h1 className="text-2xl md:text-3xl font-semibold tracking-tight">Utilitários Fiscais</h1>
                         <p className="text-background/80 mt-1 text-xs font-bold uppercase tracking-wide opacity-75">
                             Ferramentas inteligentes para auditoria fiscal, análise de custos e formação de preços estratégica.
                         </p>

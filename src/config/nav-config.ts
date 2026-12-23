@@ -64,7 +64,7 @@ export const navConfig: NavItem[] = [
     label: 'Ferramentas',
     icon: Calculator,
     items: [
-      { id: 'calculators', label: 'Calculadoras', icon: Calculator, href: '/calculators' },
+      { id: 'calculators', label: 'Utilitários Fiscais', icon: Calculator, href: '/calculators' },
       { id: 'reconciliation', label: 'Conciliação de Códigos', icon: History, href: '/reconciliation' },
       { id: 'xml-search', label: 'Buscador XML', icon: ShieldCheck, href: '/xml-search' },
     ]

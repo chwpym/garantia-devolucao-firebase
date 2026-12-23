@@ -1,14 +1,19 @@
 'use client';
 
-import { useState, useMemo, useRef, useCallback } from 'react';
+import { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { useNfeStore } from '@/store/use-nfe-store';
 import { parseNfeXml, type ParsedNfe } from '@/lib/nfe-parser';
 import type { CnpjTaxApiResponse } from '@/app/api/cnpj/[cnpj]/route';
 import {
+  extractSuppliersFromFile,
+  type FileImportOptions,
+} from '@/lib/tax-regime-file-import';
+import {
   buildTaxRegimeCsv,
   cleanDigits,
   extractCnpjsFromText,
+  type ImportedSupplierMeta,
   type RegimeFilterValue,
   type SupplierLookupRow,
   type XmlSupplierInfo,
@@ -18,6 +23,8 @@ import {
   mergeXmlSupplierInfo,
   resolveTaxRegime,
 } from '@/lib/tax-regime-utils';
+
+const STORAGE_KEY = 'synergia:tax-regime-lookup:v1';
 
 export interface BatchProgressState {
   running: boolean;
@@ -30,6 +37,7 @@ export function useTaxRegimeLookup() {
   const { allNfes } = useNfeStore();
 
   const [rows, setRows] = useState<SupplierLookupRow[]>([]);
+  const [hydrated, setHydrated] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
   const [regimeFilter, setRegimeFilter] = useState<RegimeFilterValue>('ALL');
   const [batchProgress, setBatchProgress] = useState<BatchProgressState>({
@@ -39,6 +47,39 @@ export function useTaxRegimeLookup() {
   });
 
   const cancelBatchRef = useRef(false);
+
+  // Restaura histórico salvo no navegador ao abrir a ferramenta
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as SupplierLookupRow[];
+        if (Array.isArray(parsed)) {
+          setRows(
+            parsed.map((row) => ({
+              ...row,
+              status: row.status === 'loading' ? (row.api ? 'done' : 'idle') : row.status,
+              resolved: resolveTaxRegime(row.xml, row.api),
+            }))
+          );
+        }
+      }
+    } catch {
+      // Ignora storage corrompido
+    } finally {
+      setHydrated(true);
+    }
+  }, []);
+
+  // Salva automaticamente no navegador sempre que a lista mudar
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rows));
+    } catch {
+      // Ignora quota cheia do navegador
+    }
+  }, [rows, hydrated]);
 
   const fetchSingleCnpj = useCallback(
     async (
@@ -305,6 +346,88 @@ export function useTaxRegimeLookup() {
     [processParsedNfes, toast]
   );
 
+  const importSupplierMetas = useCallback(
+    async (items: ImportedSupplierMeta[], summaryDesc?: string) => {
+      const toFetch: string[] = [];
+      setRows((prev) => {
+        const map = new Map(prev.map((r) => [r.cnpj, r]));
+        for (const item of items) {
+          const existing = map.get(item.cnpj);
+          if (!existing) {
+            map.set(item.cnpj, {
+              cnpj: item.cnpj,
+              status: 'loading',
+              erpCode: item.erpCode,
+              erpName: item.erpName,
+              personType: item.personType,
+              currentErpRegime: item.currentErpRegime,
+              resolved: resolveTaxRegime(undefined, undefined),
+            });
+            toFetch.push(item.cnpj);
+          } else {
+            map.set(item.cnpj, {
+              ...existing,
+              erpCode: item.erpCode || existing.erpCode,
+              erpName: item.erpName || existing.erpName,
+              personType: item.personType || existing.personType,
+              currentErpRegime: item.currentErpRegime || existing.currentErpRegime,
+            });
+            if (!existing.api) toFetch.push(item.cnpj);
+          }
+        }
+        return Array.from(map.values());
+      });
+
+      toast({
+        title: `${items.length} CNPJ(s) importado(s)`,
+        description:
+          summaryDesc ||
+          (toFetch.length > 0
+            ? `Consultando ${toFetch.length} fornecedor(es) na Receita/ECF...`
+            : 'Todos já estavam consultados na lista.'),
+      });
+
+      if (toFetch.length > 0) await runBatchApiLookups(toFetch);
+    },
+    [runBatchApiLookups, toast]
+  );
+
+  const importCnpjListFile = useCallback(
+    async (file: File, options: FileImportOptions) => {
+      try {
+        const res = await extractSuppliersFromFile(file, options);
+        if (res.items.length === 0) {
+          toast({
+            variant: 'destructive',
+            title: 'Nenhum CNPJ selecionado',
+            description: res.isStructuredReport
+              ? `Encontrados ${res.totalDetected} CNPJs no relatório, mas todos foram filtrados (${res.skippedByPersonType} não-fornecedor, ${res.skippedWithRegime} já preenchidos).`
+              : `Não encontramos CNPJs válidos em "${file.name}".`,
+          });
+          return;
+        }
+
+        const parts: string[] = [];
+        if (res.skippedByPersonType > 0) parts.push(`${res.skippedByPersonType} cliente(s) ignorado(s)`);
+        if (res.skippedWithRegime > 0) parts.push(`${res.skippedWithRegime} já preenchido(s) ignorado(s)`);
+        const extra = parts.length > 0 ? ` (${parts.join(', ')})` : '';
+
+        await importSupplierMetas(
+          res.items,
+          `Consultando ${res.items.length} CNPJ(s) na Receita/ECF${extra}...`
+        );
+      } catch (err) {
+        toast({
+          variant: 'destructive',
+          title: 'Erro ao ler arquivo',
+          description:
+            err instanceof Error ? err.message : 'Verifique se o arquivo é .txt, .csv, .xls ou .xlsx.',
+        });
+      }
+    },
+    [importSupplierMetas, toast]
+  );
+
   const importLoadedNfes = useCallback(async () => {
     if (allNfes.length > 0) await processParsedNfes(allNfes);
   }, [allNfes, processParsedNfes]);
@@ -365,11 +488,13 @@ export function useTaxRegimeLookup() {
       if (!searchFilter.trim()) return true;
       const q = searchFilter.trim().toLowerCase();
       const qDigits = cleanDigits(q);
-      const nome = (row.api?.razao_social || row.xml?.xNome || '').toLowerCase();
+      const nome = (row.api?.razao_social || row.xml?.xNome || row.erpName || '').toLowerCase();
       const fantasia = (row.api?.nome_fantasia || row.xml?.xFant || '').toLowerCase();
+      const erpCode = (row.erpCode || '').toLowerCase();
       return (
         nome.includes(q) ||
         fantasia.includes(q) ||
+        erpCode.includes(q) ||
         (qDigits.length > 0 && row.cnpj.includes(qDigits)) ||
         row.resolved.label.toLowerCase().includes(q)
       );
@@ -388,6 +513,7 @@ export function useTaxRegimeLookup() {
     setRegimeFilter,
     lookupSingleCnpj,
     lookupBatchCnpjs,
+    importCnpjListFile,
     importXmlFiles,
     importLoadedNfes,
     retryCnpj: (cnpj: string) => runBatchApiLookups([cnpj]),

@@ -2,6 +2,7 @@
 
 import { Badge } from '@/components/ui/badge';
 import { TableCell, TableRow } from '@/components/ui/table';
+import { formatCpfCnpj } from '@/lib/utils';
 import {
   CRT_DESCRIPTIONS,
   formatDateBr,
@@ -32,6 +33,11 @@ export function TaxRegimeRowDetails({ row }: { row: SupplierLookupRow }) {
             <div className="font-bold text-foreground">
               Histórico Receita / ECF ({row.api?.source || '—'})
             </div>
+            {row.api?.ecf_from_matriz && (
+              <p className="text-[11px] text-primary font-medium">
+                ECF herdada automaticamente da Matriz: {formatCpfCnpj(row.api.ecf_from_matriz)}
+              </p>
+            )}
             {row.api ? (
               <>
                 <div className="text-[11px] text-muted-foreground space-y-0.5">
