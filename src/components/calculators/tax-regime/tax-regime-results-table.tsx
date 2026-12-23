@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, Fragment } from 'react';
+import { useState, useMemo, useEffect, Fragment } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -28,6 +28,7 @@ import {
 import { hasErpRegimeMismatch } from '@/lib/tax-regime-utils';
 import { TaxRegimeFilterBar } from '@/components/calculators/tax-regime/tax-regime-filter-bar';
 import { TaxRegimeRowDetails } from '@/components/calculators/tax-regime/tax-regime-row-details';
+import { TaxRegimePagination } from '@/components/calculators/tax-regime/tax-regime-pagination';
 import {
   AlertTriangle,
   ArrowDown,
@@ -99,6 +100,19 @@ export function TaxRegimeResultsTable({
   const { toast } = useToast();
   const [expandedCnpjs, setExpandedCnpjs] = useState<Record<string, boolean>>({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const paginatedRows = useMemo(() => {
+    const safePage = Math.min(page, totalPages);
+    const start = (safePage - 1) * pageSize;
+    return rows.slice(start, start + pageSize);
+  }, [rows, page, pageSize, totalPages]);
 
   const handleCopy = (text: string, label: string, key: string) => {
     navigator.clipboard.writeText(text);
@@ -212,7 +226,7 @@ export function TaxRegimeResultsTable({
                   </TableCell>
                 </TableRow>
               ) : (
-                rows.map((row) => {
+                paginatedRows.map((row) => {
                   const isExpanded = !!expandedCnpjs[row.cnpj];
                   const isErpMismatch = hasErpRegimeMismatch(row);
                   const latestEcf = row.api?.regime_tributario?.[0];
@@ -458,6 +472,14 @@ export function TaxRegimeResultsTable({
             </TableBody>
           </Table>
         </div>
+
+        <TaxRegimePagination
+          totalItems={rows.length}
+          page={page}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+        />
       </CardContent>
     </Card>
   );
