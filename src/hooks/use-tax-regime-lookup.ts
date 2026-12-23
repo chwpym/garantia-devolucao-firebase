@@ -381,6 +381,15 @@ export function useTaxRegimeLookup() {
       setRows((prev) => {
         const map = new Map(prev.map((r) => [r.cnpj, r]));
         for (const item of items) {
+          // Se o mesmo Código ERP voltou com um CNPJ corrigido diferente, remove o registro antigo com erro/obsoleto
+          if (item.erpCode) {
+            for (const [oldCnpj, oldRow] of map.entries()) {
+              if (oldRow.erpCode === item.erpCode && oldCnpj !== item.cnpj) {
+                map.delete(oldCnpj);
+              }
+            }
+          }
+
           const isCpf = item.cnpj.length === 11;
           const existing = map.get(item.cnpj);
           if (!existing) {
