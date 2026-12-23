@@ -28,6 +28,8 @@ export default function TaxRegimeLookupCalculator() {
     clearAll,
     cancelBatch,
     exportCsv,
+    exportPdf,
+    exportSimplesXlsx,
   } = useTaxRegimeLookup();
 
   return (
@@ -74,6 +76,8 @@ export default function TaxRegimeLookupCalculator() {
             onRemoveRow={removeRow}
             onClearAll={clearAll}
             onExportCsv={exportCsv}
+            onExportPdf={exportPdf}
+            onExportSimplesXlsx={exportSimplesXlsx}
           />
         )}
       </div>

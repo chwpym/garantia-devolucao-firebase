@@ -48,6 +48,8 @@ interface TaxRegimeResultsTableProps {
   onRemoveRow: (cnpj: string) => void;
   onClearAll: () => void;
   onExportCsv: () => void;
+  onExportPdf: () => void;
+  onExportSimplesXlsx: () => void;
 }
 
 export function TaxRegimeResultsTable({
@@ -61,6 +63,8 @@ export function TaxRegimeResultsTable({
   onRemoveRow,
   onClearAll,
   onExportCsv,
+  onExportPdf,
+  onExportSimplesXlsx,
 }: TaxRegimeResultsTableProps) {
   const { toast } = useToast();
   const [expandedCnpjs, setExpandedCnpjs] = useState<Record<string, boolean>>({});
@@ -84,6 +88,8 @@ export function TaxRegimeResultsTable({
           onRegimeFilterChange={onRegimeFilterChange}
           onClearAll={onClearAll}
           onExportCsv={onExportCsv}
+          onExportPdf={onExportPdf}
+          onExportSimplesXlsx={onExportSimplesXlsx}
         />
 
         <div className="rounded-xl border border-border overflow-x-auto">

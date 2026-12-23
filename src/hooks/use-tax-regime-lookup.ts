@@ -9,6 +9,8 @@ import {
   extractSuppliersFromFile,
   type FileImportOptions,
 } from '@/lib/tax-regime-file-import';
+import { exportTaxRegimePdf } from '@/lib/tax-regime-pdf';
+import { exportErpSimplesXlsx } from '@/lib/tax-regime-erp-xlsx';
 import {
   buildTaxRegimeCsv,
   cleanDigits,
@@ -501,6 +503,32 @@ export function useTaxRegimeLookup() {
     });
   }, [rows, regimeFilter, searchFilter]);
 
+  const exportPdf = useCallback(() => {
+    const target = filteredRows.length > 0 ? filteredRows : rows;
+    if (target.length === 0) return;
+    exportTaxRegimePdf(target, stats);
+    toast({
+      title: 'PDF gerado com sucesso!',
+      description: `${target.length} fornecedor(es) exportado(s) em A4 paisagem.`,
+    });
+  }, [filteredRows, rows, stats, toast]);
+
+  const exportSimplesXlsx = useCallback(() => {
+    const count = exportErpSimplesXlsx(rows);
+    if (count === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nenhum optante do Simples na lista',
+        description: 'Apenas fornecedores com opção 1 ou 2 (Simples Nacional) entram nesta planilha.',
+      });
+      return;
+    }
+    toast({
+      title: 'Planilha .XLSX do Simples gerada!',
+      description: `${count} fornecedor(es) do Simples Nacional exportado(s) (colunas D e BB).`,
+    });
+  }, [rows, toast]);
+
   return {
     rows,
     filteredRows,
@@ -521,5 +549,7 @@ export function useTaxRegimeLookup() {
     clearAll,
     cancelBatch,
     exportCsv,
+    exportPdf,
+    exportSimplesXlsx,
   };
 }

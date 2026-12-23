@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import type { RegimeFilterValue, TaxRegimeStats } from '@/lib/tax-regime-types';
-import { Search, AlertTriangle, Trash2, FileSpreadsheet } from 'lucide-react';
+import { Search, AlertTriangle, Trash2, FileSpreadsheet, FileText } from 'lucide-react';
 
 interface TaxRegimeFilterBarProps {
   stats: TaxRegimeStats;
@@ -14,6 +14,8 @@ interface TaxRegimeFilterBarProps {
   onRegimeFilterChange: (value: RegimeFilterValue) => void;
   onClearAll: () => void;
   onExportCsv: () => void;
+  onExportPdf: () => void;
+  onExportSimplesXlsx: () => void;
 }
 
 export function TaxRegimeFilterBar({
@@ -24,6 +26,8 @@ export function TaxRegimeFilterBar({
   onRegimeFilterChange,
   onClearAll,
   onExportCsv,
+  onExportPdf,
+  onExportSimplesXlsx,
 }: TaxRegimeFilterBarProps) {
   const toggleFilter = (target: RegimeFilterValue) => {
     onRegimeFilterChange(regimeFilter === target ? 'ALL' : target);
@@ -90,7 +94,22 @@ export function TaxRegimeFilterBar({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onExportSimplesXlsx}
+            disabled={stats.simples === 0}
+            title="Gera planilha .XLSX no layout de importação do ERP apenas com fornecedores do Simples Nacional (colunas D e BB)"
+            className="h-8 text-xs font-semibold border-emerald-500/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10"
+          >
+            <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
+            XLSX Simples ({stats.simples})
+          </Button>
+          <Button variant="outline" size="sm" onClick={onExportPdf} className="h-8 text-xs font-semibold">
+            <FileText className="mr-1.5 h-3.5 w-3.5 text-rose-600" />
+            Exportar PDF
+          </Button>
           <Button variant="outline" size="sm" onClick={onExportCsv} className="h-8 text-xs font-semibold">
             <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
             Exportar CSV
