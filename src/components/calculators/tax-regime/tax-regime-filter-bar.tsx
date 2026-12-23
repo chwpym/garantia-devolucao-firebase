@@ -138,6 +138,21 @@ export function TaxRegimeFilterBar({
               Desatualizados ERP ({stats.erpMismatch})
             </Button>
           )}
+          {stats.errors > 0 && (
+            <Button
+              variant={regimeFilter === 'ERRORS' ? 'destructive' : 'outline'}
+              size="sm"
+              onClick={() => toggleFilter('ERRORS')}
+              className={cn(
+                'h-7 px-2.5 text-xs font-semibold gap-1',
+                regimeFilter !== 'ERRORS' &&
+                  'border-destructive/50 text-destructive hover:bg-destructive/10'
+              )}
+            >
+              <AlertTriangle className="h-3 w-3" />
+              Erros ({stats.errors})
+            </Button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

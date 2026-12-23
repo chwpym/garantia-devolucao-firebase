@@ -20,7 +20,8 @@ export type RegimeFilterValue =
   | '5'
   | '8'
   | 'DIVERGENCE'
-  | 'ERP_MISMATCH';
+  | 'ERP_MISMATCH'
+  | 'ERRORS';
 
 export type TaxRegimeSortKey =
   | 'default'

@@ -27,6 +27,7 @@ import {
   extractXmlSupplierInfo,
   hasErpRegimeMismatch,
   isRowInactive,
+  isValidCnpj,
   matchesUniversalSearch,
   mergeXmlSupplierInfo,
   resolveCpfRegime,
@@ -109,6 +110,9 @@ export function useTaxRegimeLookup() {
     async (
       cnpj: string
     ): Promise<{ ok: true; data: CnpjTaxApiResponse } | { ok: false; error: string }> => {
+      if (!isValidCnpj(cnpj)) {
+        return { ok: false, error: 'CNPJ com dígitos verificadores inválidos.' };
+      }
       try {
         const res = await fetch(`/api/cnpj/${cnpj}`);
         const data = (await res.json()) as CnpjTaxApiResponse & { error?: string };
@@ -545,11 +549,13 @@ export function useTaxRegimeLookup() {
       if (hideDone && row.done) return false;
       if (regimeFilter === 'DIVERGENCE' && !row.resolved.hasDivergence) return false;
       if (regimeFilter === 'ERP_MISMATCH' && !hasErpRegimeMismatch(row)) return false;
+      if (regimeFilter === 'ERRORS' && row.status !== 'error') return false;
       if (regimeFilter === 'SIMPLES' && row.resolved.code !== '1' && row.resolved.code !== '2') return false;
       if (
         regimeFilter !== 'ALL' &&
         regimeFilter !== 'DIVERGENCE' &&
         regimeFilter !== 'ERP_MISMATCH' &&
+        regimeFilter !== 'ERRORS' &&
         regimeFilter !== 'SIMPLES' &&
         row.resolved.code !== regimeFilter
       ) {

@@ -230,6 +230,23 @@ export function resolveTaxRegime(xml?: XmlSupplierInfo, api?: CnpjTaxApiResponse
   return makeResolved('INDEFINIDO', 'indefinido', 'Aguardando dados', []);
 }
 
+export function isValidCnpj(cnpj14: string): boolean {
+  const d = cleanDigits(cnpj14);
+  if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
+
+  const w1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  let s1 = 0;
+  for (let i = 0; i < 12; i++) s1 += Number(d[i]) * w1[i];
+  const d1 = s1 % 11 < 2 ? 0 : 11 - (s1 % 11);
+  if (Number(d[12]) !== d1) return false;
+
+  const w2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  let s2 = 0;
+  for (let i = 0; i < 13; i++) s2 += Number(d[i]) * w2[i];
+  const d2 = s2 % 11 < 2 ? 0 : 11 - (s2 % 11);
+  return Number(d[13]) === d2;
+}
+
 export function isRowInactive(row: SupplierLookupRow): boolean {
   const sit = (row.api?.situacao_cadastral || '').trim().toUpperCase();
   return sit.length > 0 && sit !== 'ATIVA';
@@ -282,6 +299,7 @@ export function matchesUniversalSearch(row: SupplierLookupRow, query: string): b
     row.done ? 'concluido atualizado' : 'pendente',
     row.resolved.hasDivergence ? 'divergencia' : '',
     hasErpRegimeMismatch(row) ? 'desatualizado erp' : '',
+    row.status === 'error' ? `erro ${row.errorMessage || ''}` : '',
   ]);
 
   return haystack.includes(q);

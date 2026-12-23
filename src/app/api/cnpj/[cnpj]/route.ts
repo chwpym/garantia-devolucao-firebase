@@ -205,6 +205,21 @@ async function fetchCnpjDirect(
   return { ok: false, status: lastStatus, error: lastError };
 }
 
+function isValidCnpjDigits(cnpj14: string): boolean {
+  if (cnpj14.length !== 14 || /^(\d)\1{13}$/.test(cnpj14)) return false;
+  const w1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  let s1 = 0;
+  for (let i = 0; i < 12; i++) s1 += Number(cnpj14[i]) * w1[i];
+  const d1 = s1 % 11 < 2 ? 0 : 11 - (s1 % 11);
+  if (Number(cnpj14[12]) !== d1) return false;
+
+  const w2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  let s2 = 0;
+  for (let i = 0; i < 13; i++) s2 += Number(cnpj14[i]) * w2[i];
+  const d2 = s2 % 11 < 2 ? 0 : 11 - (s2 % 11);
+  return Number(cnpj14[13]) === d2;
+}
+
 export async function GET(
   _request: Request,
   context: { params: Promise<{ cnpj: string }> }
@@ -215,6 +230,13 @@ export async function GET(
   if (cnpj.length !== 14) {
     return NextResponse.json(
       { error: 'CNPJ inválido. Informe exatamente 14 dígitos numéricos.' },
+      { status: 400 }
+    );
+  }
+
+  if (!isValidCnpjDigits(cnpj)) {
+    return NextResponse.json(
+      { error: 'CNPJ com dígitos verificadores inválidos.' },
       { status: 400 }
     );
   }

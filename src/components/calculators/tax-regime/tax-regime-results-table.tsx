@@ -375,14 +375,17 @@ export function TaxRegimeResultsTable({
 
                         <TableCell className="py-2.5">
                           {row.status === 'error' ? (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <span className="text-[11px] text-destructive font-medium cursor-help underline decoration-dotted">
-                                  Erro na consulta
-                                </span>
-                              </TooltipTrigger>
-                              <TooltipContent className="max-w-xs text-xs">{row.errorMessage}</TooltipContent>
-                            </Tooltip>
+                            <div className="space-y-0.5 max-w-[220px]">
+                              <div className="text-[11px] text-destructive font-bold">
+                                Erro na consulta
+                              </div>
+                              <div
+                                className="text-[10px] text-destructive/90 leading-snug"
+                                title={row.errorMessage}
+                              >
+                                {row.errorMessage || 'Falha desconhecida ao consultar.'}
+                              </div>
+                            </div>
                           ) : row.api ? (
                             <div className="space-y-0.5 text-[11px]">
                               {row.api.opcao_pelo_mei ? (
