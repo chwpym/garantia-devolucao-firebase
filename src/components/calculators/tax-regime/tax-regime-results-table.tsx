@@ -4,6 +4,7 @@ import { useState, Fragment } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Table,
   TableBody,
@@ -19,13 +20,19 @@ import {
   getRegimeBadgeStyle,
   type ErpRegimeCode,
   type RegimeFilterValue,
+  type SortDirection,
   type SupplierLookupRow,
+  type TaxRegimeSortKey,
   type TaxRegimeStats,
 } from '@/lib/tax-regime-types';
+import { hasErpRegimeMismatch } from '@/lib/tax-regime-utils';
 import { TaxRegimeFilterBar } from '@/components/calculators/tax-regime/tax-regime-filter-bar';
 import { TaxRegimeRowDetails } from '@/components/calculators/tax-regime/tax-regime-row-details';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   HelpCircle,
   Loader2,
@@ -42,15 +49,25 @@ interface TaxRegimeResultsTableProps {
   allRows: SupplierLookupRow[];
   rows: SupplierLookupRow[];
   stats: TaxRegimeStats;
+  isRunning: boolean;
   searchFilter: string;
   onSearchFilterChange: (value: string) => void;
   regimeFilter: RegimeFilterValue;
   onRegimeFilterChange: (value: RegimeFilterValue) => void;
+  hideInactive: boolean;
+  onHideInactiveChange: (value: boolean) => void;
+  hideDone: boolean;
+  onHideDoneChange: (value: boolean) => void;
+  sortKey: TaxRegimeSortKey;
+  sortDir: SortDirection;
+  onToggleSort: (key: TaxRegimeSortKey) => void;
+  onToggleRowDone: (cnpj: string) => void;
   onRetryCnpj: (cnpj: string) => void;
+  onRetryFailed: () => void;
   onRemoveRow: (cnpj: string) => void;
   onClearAll: () => void;
   onExportCsv: () => void;
-  onExportPdf: (selectedCodes: ErpRegimeCode[]) => void;
+  onExportPdf: (selectedCodes: ErpRegimeCode[], excludeInactive: boolean) => void;
   onExportSimplesXlsx: () => void;
 }
 
@@ -58,11 +75,21 @@ export function TaxRegimeResultsTable({
   allRows,
   rows,
   stats,
+  isRunning,
   searchFilter,
   onSearchFilterChange,
   regimeFilter,
   onRegimeFilterChange,
+  hideInactive,
+  onHideInactiveChange,
+  hideDone,
+  onHideDoneChange,
+  sortKey,
+  sortDir,
+  onToggleSort,
+  onToggleRowDone,
   onRetryCnpj,
+  onRetryFailed,
   onRemoveRow,
   onClearAll,
   onExportCsv,
@@ -80,16 +107,31 @@ export function TaxRegimeResultsTable({
     setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1600);
   };
 
+  const renderSortIcon = (key: TaxRegimeSortKey) => {
+    if (sortKey !== key) return <ArrowUpDown className="h-3 w-3 opacity-40" />;
+    return sortDir === 'asc' ? (
+      <ArrowUp className="h-3 w-3 text-primary" />
+    ) : (
+      <ArrowDown className="h-3 w-3 text-primary" />
+    );
+  };
+
   return (
     <Card className="border-border shadow-sm rounded-2xl overflow-hidden">
       <CardContent className="p-4 space-y-3">
         <TaxRegimeFilterBar
           allRows={allRows}
           stats={stats}
+          isRunning={isRunning}
           searchFilter={searchFilter}
           onSearchFilterChange={onSearchFilterChange}
           regimeFilter={regimeFilter}
           onRegimeFilterChange={onRegimeFilterChange}
+          hideInactive={hideInactive}
+          onHideInactiveChange={onHideInactiveChange}
+          hideDone={hideDone}
+          onHideDoneChange={onHideDoneChange}
+          onRetryFailed={onRetryFailed}
           onClearAll={onClearAll}
           onExportCsv={onExportCsv}
           onExportPdf={onExportPdf}
@@ -100,12 +142,65 @@ export function TaxRegimeResultsTable({
           <Table>
             <TableHeader>
               <TableRow className="bg-muted/40">
-                <TableHead className="w-[36px]" />
-                <TableHead className="text-xs font-bold">Fornecedor / CNPJ</TableHead>
-                <TableHead className="text-xs font-bold">Opção para o ERP</TableHead>
-                <TableHead className="text-xs font-bold">Origem & Cruzamento</TableHead>
+                <TableHead className="w-[62px]">
+                  <button
+                    type="button"
+                    onClick={() => onToggleSort('done')}
+                    className="inline-flex items-center gap-1 text-xs font-bold hover:text-primary"
+                    title="Ordenar por concluídos/pendentes"
+                  >
+                    Ok {renderSortIcon('done')}
+                  </button>
+                </TableHead>
+                <TableHead className="text-xs font-bold">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onToggleSort('erpCode')}
+                      className="inline-flex items-center gap-1 hover:text-primary"
+                      title="Ordenar por Código ERP"
+                    >
+                      Cód. {renderSortIcon('erpCode')}
+                    </button>
+                    <span className="text-muted-foreground/40">/</span>
+                    <button
+                      type="button"
+                      onClick={() => onToggleSort('name')}
+                      className="inline-flex items-center gap-1 hover:text-primary"
+                      title="Ordenar por Fornecedor (A–Z)"
+                    >
+                      Fornecedor / CNPJ {renderSortIcon('name')}
+                    </button>
+                  </div>
+                </TableHead>
+                <TableHead className="text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => onToggleSort('regime')}
+                    className="inline-flex items-center gap-1 hover:text-primary"
+                  >
+                    Opção para o ERP {renderSortIcon('regime')}
+                  </button>
+                </TableHead>
+                <TableHead className="text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => onToggleSort('source')}
+                    className="inline-flex items-center gap-1 hover:text-primary"
+                  >
+                    Origem & Cruzamento {renderSortIcon('source')}
+                  </button>
+                </TableHead>
                 <TableHead className="text-xs font-bold">XML (CRT / PIS-COFINS)</TableHead>
-                <TableHead className="text-xs font-bold">Receita / Última ECF</TableHead>
+                <TableHead className="text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => onToggleSort('situacao')}
+                    className="inline-flex items-center gap-1 hover:text-primary"
+                  >
+                    Receita / Situação {renderSortIcon('situacao')}
+                  </button>
+                </TableHead>
                 <TableHead className="text-xs font-bold text-right w-[100px]">Ações</TableHead>
               </TableRow>
             </TableHeader>
@@ -119,6 +214,7 @@ export function TaxRegimeResultsTable({
               ) : (
                 rows.map((row) => {
                   const isExpanded = !!expandedCnpjs[row.cnpj];
+                  const isErpMismatch = hasErpRegimeMismatch(row);
                   const latestEcf = row.api?.regime_tributario?.[0];
                   const displayName =
                     row.api?.razao_social || row.xml?.xNome || row.erpName || 'Consultando...';
@@ -129,20 +225,28 @@ export function TaxRegimeResultsTable({
                       <TableRow
                         className={cn(
                           'hover:bg-muted/30 transition-colors',
-                          row.resolved.hasDivergence && 'bg-amber-500/5'
+                          (row.resolved.hasDivergence || isErpMismatch) && 'bg-amber-500/5',
+                          row.done && 'opacity-60'
                         )}
                       >
                         <TableCell className="p-2">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-6 w-6"
-                            onClick={() =>
-                              setExpandedCnpjs((prev) => ({ ...prev, [row.cnpj]: !prev[row.cnpj] }))
-                            }
-                          >
-                            {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                          </Button>
+                          <div className="flex items-center gap-1">
+                            <Checkbox
+                              checked={!!row.done}
+                              onCheckedChange={() => onToggleRowDone(row.cnpj)}
+                              title="Marcar como já atualizado no ERP"
+                            />
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-6 w-6"
+                              onClick={() =>
+                                setExpandedCnpjs((prev) => ({ ...prev, [row.cnpj]: !prev[row.cnpj] }))
+                              }
+                            >
+                              {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                            </Button>
+                          </div>
                         </TableCell>
 
                         <TableCell className="py-2.5">
@@ -153,7 +257,13 @@ export function TaxRegimeResultsTable({
                                   {row.erpCode}
                                 </Badge>
                               )}
-                              <span className="text-xs font-semibold text-foreground truncate" title={displayName}>
+                              <span
+                                className={cn(
+                                  'text-xs font-semibold text-foreground truncate',
+                                  row.done && 'line-through'
+                                )}
+                                title={displayName}
+                              >
                                 {displayName}
                               </span>
                             </div>
@@ -195,6 +305,11 @@ export function TaxRegimeResultsTable({
                                 {row.resolved.shortLabel}
                               </Badge>
                               {row.status === 'loading' && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />}
+                            </div>
+                          )}
+                          {isErpMismatch && row.currentErpRegime && (
+                            <div className="mt-1 text-[10px] font-semibold text-orange-600 dark:text-orange-400">
+                              Desatualizado (ERP: {row.currentErpRegime})
                             </div>
                           )}
                         </TableCell>

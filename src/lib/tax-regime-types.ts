@@ -12,7 +12,26 @@ export type ErpRegimeCode =
   | 'ARBITRADO'
   | 'INDEFINIDO';
 
-export type RegimeFilterValue = 'ALL' | 'SIMPLES' | '3' | '4' | '5' | '8' | 'DIVERGENCE';
+export type RegimeFilterValue =
+  | 'ALL'
+  | 'SIMPLES'
+  | '3'
+  | '4'
+  | '5'
+  | '8'
+  | 'DIVERGENCE'
+  | 'ERP_MISMATCH';
+
+export type TaxRegimeSortKey =
+  | 'default'
+  | 'erpCode'
+  | 'name'
+  | 'regime'
+  | 'source'
+  | 'situacao'
+  | 'done';
+
+export type SortDirection = 'asc' | 'desc';
 
 export interface XmlSupplierInfo {
   cnpj: string;
@@ -56,6 +75,7 @@ export interface SupplierLookupRow {
   cnpj: string;
   status: 'idle' | 'loading' | 'done' | 'error';
   errorMessage?: string;
+  done?: boolean;
   erpCode?: string;
   erpName?: string;
   personType?: string;
@@ -73,6 +93,10 @@ export interface TaxRegimeStats {
   mei: number;
   pf: number;
   divergencias: number;
+  erpMismatch: number;
+  errors: number;
+  doneCount: number;
+  inactiveCount: number;
 }
 
 export const ERP_LABELS: Record<ErpRegimeCode, { label: string; shortLabel: string }> = {

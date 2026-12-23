@@ -18,12 +18,21 @@ export default function TaxRegimeLookupCalculator() {
     setSearchFilter,
     regimeFilter,
     setRegimeFilter,
+    hideInactive,
+    setHideInactive,
+    hideDone,
+    setHideDone,
+    sortKey,
+    sortDir,
+    toggleSort,
     lookupSingleCnpj,
     lookupBatchCnpjs,
     importCnpjListFile,
     importXmlFiles,
     importLoadedNfes,
     retryCnpj,
+    retryFailedRows,
+    toggleRowDone,
     removeRow,
     clearAll,
     cancelBatch,
@@ -69,11 +78,21 @@ export default function TaxRegimeLookupCalculator() {
             allRows={rows}
             rows={filteredRows}
             stats={stats}
+            isRunning={batchProgress.running}
             searchFilter={searchFilter}
             onSearchFilterChange={setSearchFilter}
             regimeFilter={regimeFilter}
             onRegimeFilterChange={setRegimeFilter}
+            hideInactive={hideInactive}
+            onHideInactiveChange={setHideInactive}
+            hideDone={hideDone}
+            onHideDoneChange={setHideDone}
+            sortKey={sortKey}
+            sortDir={sortDir}
+            onToggleSort={toggleSort}
+            onToggleRowDone={toggleRowDone}
             onRetryCnpj={retryCnpj}
+            onRetryFailed={retryFailedRows}
             onRemoveRow={removeRow}
             onClearAll={clearAll}
             onExportCsv={exportCsv}

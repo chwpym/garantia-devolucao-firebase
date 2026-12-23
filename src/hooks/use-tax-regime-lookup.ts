@@ -18,14 +18,20 @@ import {
   type ErpRegimeCode,
   type ImportedSupplierMeta,
   type RegimeFilterValue,
+  type SortDirection,
   type SupplierLookupRow,
+  type TaxRegimeSortKey,
   type XmlSupplierInfo,
 } from '@/lib/tax-regime-types';
 import {
   extractXmlSupplierInfo,
+  hasErpRegimeMismatch,
+  isRowInactive,
+  matchesUniversalSearch,
   mergeXmlSupplierInfo,
   resolveCpfRegime,
   resolveTaxRegime,
+  sortSupplierRows,
 } from '@/lib/tax-regime-utils';
 
 const STORAGE_KEY = 'synergia:tax-regime-lookup:v1';
@@ -44,6 +50,10 @@ export function useTaxRegimeLookup() {
   const [hydrated, setHydrated] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
   const [regimeFilter, setRegimeFilter] = useState<RegimeFilterValue>('ALL');
+  const [hideInactive, setHideInactive] = useState(false);
+  const [hideDone, setHideDone] = useState(false);
+  const [sortKey, setSortKey] = useState<TaxRegimeSortKey>('default');
+  const [sortDir, setSortDir] = useState<SortDirection>('asc');
   const [batchProgress, setBatchProgress] = useState<BatchProgressState>({
     running: false,
     completed: 0,
@@ -452,6 +462,29 @@ export function useTaxRegimeLookup() {
     setRows((prev) => prev.filter((r) => r.cnpj !== cnpj));
   }, []);
 
+  const toggleRowDone = useCallback((cnpj: string) => {
+    setRows((prev) =>
+      prev.map((r) => (r.cnpj === cnpj ? { ...r, done: !r.done } : r))
+    );
+  }, []);
+
+  const retryFailedRows = useCallback(async () => {
+    const failedCnpjs = rows.filter((r) => r.status === 'error').map((r) => r.cnpj);
+    if (failedCnpjs.length === 0) return;
+    await runBatchApiLookups(failedCnpjs);
+  }, [rows, runBatchApiLookups]);
+
+  const toggleSort = useCallback((key: TaxRegimeSortKey) => {
+    setSortKey((prevKey) => {
+      if (prevKey === key) {
+        setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+        return prevKey;
+      }
+      setSortDir('asc');
+      return key;
+    });
+  }, []);
+
   const clearAll = useCallback(() => {
     cancelBatchRef.current = true;
     setBatchProgress({ running: false, completed: 0, total: 0 });
@@ -478,7 +511,19 @@ export function useTaxRegimeLookup() {
   }, [rows, toast]);
 
   const stats = useMemo(() => {
-    const counts = { total: rows.length, simples: 0, real: 0, presumido: 0, mei: 0, pf: 0, divergencias: 0 };
+    const counts = {
+      total: rows.length,
+      simples: 0,
+      real: 0,
+      presumido: 0,
+      mei: 0,
+      pf: 0,
+      divergencias: 0,
+      erpMismatch: 0,
+      errors: 0,
+      doneCount: 0,
+      inactiveCount: 0,
+    };
     for (const r of rows) {
       if (r.resolved.code === '1' || r.resolved.code === '2') counts.simples++;
       else if (r.resolved.code === '3') counts.real++;
@@ -486,47 +531,49 @@ export function useTaxRegimeLookup() {
       else if (r.resolved.code === '5') counts.mei++;
       else if (r.resolved.code === '8') counts.pf++;
       if (r.resolved.hasDivergence) counts.divergencias++;
+      if (hasErpRegimeMismatch(r)) counts.erpMismatch++;
+      if (r.status === 'error') counts.errors++;
+      if (r.done) counts.doneCount++;
+      if (isRowInactive(r)) counts.inactiveCount++;
     }
     return counts;
   }, [rows]);
 
   const filteredRows = useMemo(() => {
-    return rows.filter((row) => {
+    const matched = rows.filter((row) => {
+      if (hideInactive && isRowInactive(row)) return false;
+      if (hideDone && row.done) return false;
       if (regimeFilter === 'DIVERGENCE' && !row.resolved.hasDivergence) return false;
+      if (regimeFilter === 'ERP_MISMATCH' && !hasErpRegimeMismatch(row)) return false;
       if (regimeFilter === 'SIMPLES' && row.resolved.code !== '1' && row.resolved.code !== '2') return false;
       if (
         regimeFilter !== 'ALL' &&
         regimeFilter !== 'DIVERGENCE' &&
+        regimeFilter !== 'ERP_MISMATCH' &&
         regimeFilter !== 'SIMPLES' &&
         row.resolved.code !== regimeFilter
       ) {
         return false;
       }
-      if (!searchFilter.trim()) return true;
-      const q = searchFilter.trim().toLowerCase();
-      const qDigits = cleanDigits(q);
-      const nome = (row.api?.razao_social || row.xml?.xNome || row.erpName || '').toLowerCase();
-      const fantasia = (row.api?.nome_fantasia || row.xml?.xFant || '').toLowerCase();
-      const erpCode = (row.erpCode || '').toLowerCase();
-      return (
-        nome.includes(q) ||
-        fantasia.includes(q) ||
-        erpCode.includes(q) ||
-        (qDigits.length > 0 && row.cnpj.includes(qDigits)) ||
-        row.resolved.label.toLowerCase().includes(q)
-      );
+      return matchesUniversalSearch(row, searchFilter);
     });
-  }, [rows, regimeFilter, searchFilter]);
+    return sortSupplierRows(matched, sortKey, sortDir);
+  }, [rows, hideInactive, hideDone, regimeFilter, searchFilter, sortKey, sortDir]);
 
   const exportPdf = useCallback(
-    (selectedCodes?: ErpRegimeCode[]) => {
-      const target =
+    (selectedCodes?: ErpRegimeCode[], excludeInactive?: boolean) => {
+      let target =
         selectedCodes && selectedCodes.length > 0
           ? rows.filter((r) => selectedCodes.includes(r.resolved.code))
           : filteredRows.length > 0
             ? filteredRows
             : rows;
 
+      if (excludeInactive) {
+        target = target.filter((r) => !isRowInactive(r));
+      }
+
+      target = sortSupplierRows(target, sortKey, sortDir);
       if (target.length === 0) return;
 
       const pdfStats = {
@@ -537,6 +584,10 @@ export function useTaxRegimeLookup() {
         mei: target.filter((r) => r.resolved.code === '5').length,
         pf: target.filter((r) => r.resolved.code === '8').length,
         divergencias: target.filter((r) => r.resolved.hasDivergence).length,
+        erpMismatch: target.filter((r) => hasErpRegimeMismatch(r)).length,
+        errors: target.filter((r) => r.status === 'error').length,
+        doneCount: target.filter((r) => r.done).length,
+        inactiveCount: target.filter((r) => isRowInactive(r)).length,
       };
 
       exportTaxRegimePdf(target, pdfStats);
@@ -545,7 +596,7 @@ export function useTaxRegimeLookup() {
         description: `${target.length} registro(s) exportado(s) em A4 paisagem.`,
       });
     },
-    [filteredRows, rows, toast]
+    [filteredRows, rows, sortDir, sortKey, toast]
   );
 
   const exportSimplesXlsx = useCallback(() => {
@@ -574,12 +625,21 @@ export function useTaxRegimeLookup() {
     setSearchFilter,
     regimeFilter,
     setRegimeFilter,
+    hideInactive,
+    setHideInactive,
+    hideDone,
+    setHideDone,
+    sortKey,
+    sortDir,
+    toggleSort,
     lookupSingleCnpj,
     lookupBatchCnpjs,
     importCnpjListFile,
     importXmlFiles,
     importLoadedNfes,
     retryCnpj: (cnpj: string) => runBatchApiLookups([cnpj]),
+    retryFailedRows,
+    toggleRowDone,
     removeRow,
     clearAll,
     cancelBatch,

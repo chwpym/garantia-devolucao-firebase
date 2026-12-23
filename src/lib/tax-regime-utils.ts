@@ -1,10 +1,14 @@
 import type { ParsedNfe } from '@/lib/nfe-parser';
 import type { CnpjTaxApiResponse } from '@/app/api/cnpj/[cnpj]/route';
+import { normalizeText } from '@/lib/search-utils';
 import {
   cleanDigits,
   ERP_LABELS,
   type ErpRegimeCode,
   type ResolvedRegime,
+  type SortDirection,
+  type SupplierLookupRow,
+  type TaxRegimeSortKey,
   type XmlSupplierInfo,
 } from '@/lib/tax-regime-types';
 
@@ -224,4 +228,92 @@ export function resolveTaxRegime(xml?: XmlSupplierInfo, api?: CnpjTaxApiResponse
   }
 
   return makeResolved('INDEFINIDO', 'indefinido', 'Aguardando dados', []);
+}
+
+export function isRowInactive(row: SupplierLookupRow): boolean {
+  const sit = (row.api?.situacao_cadastral || '').trim().toUpperCase();
+  return sit.length > 0 && sit !== 'ATIVA';
+}
+
+export function hasErpRegimeMismatch(row: SupplierLookupRow): boolean {
+  const current = normalizeText(row.currentErpRegime || '');
+  const resolved = row.resolved.code;
+  if (!current || resolved === 'INDEFINIDO') return false;
+
+  let erpCode: ErpRegimeCode | null = null;
+  if (current.includes('mei')) erpCode = '5';
+  else if (current.includes('excesso') || current.includes('sublimite')) erpCode = '2';
+  else if (current.includes('simples')) erpCode = '1';
+  else if (current.includes('lucro real') || current.includes('real')) erpCode = '3';
+  else if (current.includes('presumido')) erpCode = '4';
+  else if (current.includes('nao contribuinte') || current.includes('pessoa fisica')) erpCode = '8';
+
+  if (!erpCode) return false;
+  // Simples (1) e Simples Excesso (2) sem XML não são tratados como divergência crítica entre si
+  if ((erpCode === '1' || erpCode === '2') && (resolved === '1' || resolved === '2')) {
+    return false;
+  }
+  return erpCode !== resolved;
+}
+
+export function matchesUniversalSearch(row: SupplierLookupRow, query: string): boolean {
+  const q = normalizeText(query);
+  if (!q) return true;
+
+  const latestEcf = row.api?.regime_tributario?.[0];
+  const haystack = normalizeText([
+    row.erpCode,
+    row.cnpj,
+    row.api?.razao_social,
+    row.api?.nome_fantasia,
+    row.xml?.xNome,
+    row.xml?.xFant,
+    row.erpName,
+    row.api?.uf || row.xml?.uf,
+    row.api?.municipio || row.xml?.municipio,
+    row.api?.situacao_cadastral,
+    row.personType,
+    row.currentErpRegime,
+    row.resolved.label,
+    row.resolved.sourceSummary,
+    row.xml?.crt ? `crt ${row.xml.crt}` : '',
+    latestEcf ? `${latestEcf.ano} ${latestEcf.forma_de_tributacao}` : '',
+    row.api?.ecf_from_matriz ? `matriz ${row.api.ecf_from_matriz}` : '',
+    row.done ? 'concluido atualizado' : 'pendente',
+    row.resolved.hasDivergence ? 'divergencia' : '',
+    hasErpRegimeMismatch(row) ? 'desatualizado erp' : '',
+  ]);
+
+  return haystack.includes(q);
+}
+
+export function sortSupplierRows(
+  rows: SupplierLookupRow[],
+  sortKey: TaxRegimeSortKey,
+  sortDir: SortDirection
+): SupplierLookupRow[] {
+  if (sortKey === 'default') return rows;
+  const factor = sortDir === 'asc' ? 1 : -1;
+
+  return [...rows].sort((a, b) => {
+    let cmp = 0;
+    if (sortKey === 'erpCode') {
+      cmp = (a.erpCode || 'ZZZZZZ').localeCompare(b.erpCode || 'ZZZZZZ', 'pt-BR', { numeric: true });
+    } else if (sortKey === 'name') {
+      const nameA = a.api?.razao_social || a.xml?.xNome || a.erpName || a.cnpj;
+      const nameB = b.api?.razao_social || b.xml?.xNome || b.erpName || b.cnpj;
+      cmp = nameA.localeCompare(nameB, 'pt-BR');
+    } else if (sortKey === 'regime') {
+      cmp = a.resolved.label.localeCompare(b.resolved.label, 'pt-BR', { numeric: true });
+    } else if (sortKey === 'source') {
+      cmp = a.resolved.sourceSummary.localeCompare(b.resolved.sourceSummary, 'pt-BR');
+    } else if (sortKey === 'situacao') {
+      const sitA = a.api?.situacao_cadastral || (a.cnpj.length === 11 ? 'PF' : 'ZZZ');
+      const sitB = b.api?.situacao_cadastral || (b.cnpj.length === 11 ? 'PF' : 'ZZZ');
+      cmp = sitA.localeCompare(sitB, 'pt-BR');
+    } else if (sortKey === 'done') {
+      cmp = Number(Boolean(a.done)) - Number(Boolean(b.done));
+    }
+    return cmp * factor;
+  });
 }

@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 import type {
   ErpRegimeCode,
@@ -10,28 +11,40 @@ import type {
   TaxRegimeStats,
 } from '@/lib/tax-regime-types';
 import { TaxRegimePdfPopover } from '@/components/calculators/tax-regime/tax-regime-pdf-popover';
-import { Search, AlertTriangle, Trash2, FileSpreadsheet } from 'lucide-react';
+import { Search, AlertTriangle, Trash2, FileSpreadsheet, RefreshCw } from 'lucide-react';
 
 interface TaxRegimeFilterBarProps {
   allRows: SupplierLookupRow[];
   stats: TaxRegimeStats;
+  isRunning: boolean;
   searchFilter: string;
   onSearchFilterChange: (value: string) => void;
   regimeFilter: RegimeFilterValue;
   onRegimeFilterChange: (value: RegimeFilterValue) => void;
+  hideInactive: boolean;
+  onHideInactiveChange: (value: boolean) => void;
+  hideDone: boolean;
+  onHideDoneChange: (value: boolean) => void;
+  onRetryFailed: () => void;
   onClearAll: () => void;
   onExportCsv: () => void;
-  onExportPdf: (selectedCodes: ErpRegimeCode[]) => void;
+  onExportPdf: (selectedCodes: ErpRegimeCode[], excludeInactive: boolean) => void;
   onExportSimplesXlsx: () => void;
 }
 
 export function TaxRegimeFilterBar({
   allRows,
   stats,
+  isRunning,
   searchFilter,
   onSearchFilterChange,
   regimeFilter,
   onRegimeFilterChange,
+  hideInactive,
+  onHideInactiveChange,
+  hideDone,
+  onHideDoneChange,
+  onRetryFailed,
   onClearAll,
   onExportCsv,
   onExportPdf,
@@ -110,9 +123,36 @@ export function TaxRegimeFilterBar({
               Divergências ({stats.divergencias})
             </Button>
           )}
+          {stats.erpMismatch > 0 && (
+            <Button
+              variant={regimeFilter === 'ERP_MISMATCH' ? 'destructive' : 'outline'}
+              size="sm"
+              onClick={() => toggleFilter('ERP_MISMATCH')}
+              className={cn(
+                'h-7 px-2.5 text-xs font-semibold gap-1',
+                regimeFilter !== 'ERP_MISMATCH' &&
+                  'border-orange-500/40 text-orange-600 dark:text-orange-400'
+              )}
+            >
+              <AlertTriangle className="h-3 w-3" />
+              Desatualizados ERP ({stats.erpMismatch})
+            </Button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {stats.errors > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isRunning}
+              onClick={onRetryFailed}
+              className="h-8 text-xs font-semibold border-amber-500/40 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
+            >
+              <RefreshCw className={cn('mr-1.5 h-3.5 w-3.5', isRunning && 'animate-spin')} />
+              Reconsultar erros ({stats.errors})
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -124,7 +164,11 @@ export function TaxRegimeFilterBar({
             <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
             XLSX Simples ({stats.simples})
           </Button>
-          <TaxRegimePdfPopover rows={allRows} onGeneratePdf={onExportPdf} />
+          <TaxRegimePdfPopover
+            rows={allRows}
+            defaultExcludeInactive={hideInactive}
+            onGeneratePdf={onExportPdf}
+          />
           <Button variant="outline" size="sm" onClick={onExportCsv} className="h-8 text-xs font-semibold">
             <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
             Exportar CSV
@@ -141,14 +185,35 @@ export function TaxRegimeFilterBar({
         </div>
       </div>
 
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-        <Input
-          value={searchFilter}
-          onChange={(e) => onSearchFilterChange(e.target.value)}
-          placeholder="Filtrar por razão social, CNPJ ou regime..."
-          className="pl-8 h-8 text-xs"
-        />
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <Input
+            value={searchFilter}
+            onChange={(e) => onSearchFilterChange(e.target.value)}
+            placeholder="Buscar em qualquer campo (código, razão social, CNPJ, UF, BAIXADA, Matriz, 2024, CRT...)"
+            className="pl-8 h-8 text-xs"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground cursor-pointer select-none">
+            <Checkbox
+              checked={hideDone}
+              onCheckedChange={(v) => onHideDoneChange(Boolean(v))}
+            />
+            Só pendentes ({stats.doneCount}/{stats.total} feitos)
+          </label>
+          {stats.inactiveCount > 0 && (
+            <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground cursor-pointer select-none">
+              <Checkbox
+                checked={hideInactive}
+                onCheckedChange={(v) => onHideInactiveChange(Boolean(v))}
+              />
+              Ocultar Baixadas/Inaptas ({stats.inactiveCount})
+            </label>
+          )}
+        </div>
       </div>
     </div>
   );

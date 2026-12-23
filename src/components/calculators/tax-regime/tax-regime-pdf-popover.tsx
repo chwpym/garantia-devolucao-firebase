@@ -5,11 +5,13 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { ErpRegimeCode, SupplierLookupRow } from '@/lib/tax-regime-types';
+import { isRowInactive } from '@/lib/tax-regime-utils';
 import { FileText, ChevronDown } from 'lucide-react';
 
 interface TaxRegimePdfPopoverProps {
   rows: SupplierLookupRow[];
-  onGeneratePdf: (selectedCodes: ErpRegimeCode[]) => void;
+  defaultExcludeInactive: boolean;
+  onGeneratePdf: (selectedCodes: ErpRegimeCode[], excludeInactive: boolean) => void;
 }
 
 interface PdfOptionGroup {
@@ -31,8 +33,13 @@ const PDF_GROUPS: readonly PdfOptionGroup[] = [
   },
 ];
 
-export function TaxRegimePdfPopover({ rows, onGeneratePdf }: TaxRegimePdfPopoverProps) {
+export function TaxRegimePdfPopover({
+  rows,
+  defaultExcludeInactive,
+  onGeneratePdf,
+}: TaxRegimePdfPopoverProps) {
   const [open, setOpen] = useState(false);
+  const [excludeInactive, setExcludeInactive] = useState(defaultExcludeInactive);
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({
     real: true,
     presumido: true,
@@ -42,13 +49,18 @@ export function TaxRegimePdfPopover({ rows, onGeneratePdf }: TaxRegimePdfPopover
     outros: true,
   });
 
+  const baseRows = useMemo(
+    () => (excludeInactive ? rows.filter((r) => !isRowInactive(r)) : rows),
+    [rows, excludeInactive]
+  );
+
   const groupCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const g of PDF_GROUPS) {
-      counts[g.id] = rows.filter((r) => g.codes.includes(r.resolved.code)).length;
+      counts[g.id] = baseRows.filter((r) => g.codes.includes(r.resolved.code)).length;
     }
     return counts;
-  }, [rows]);
+  }, [baseRows]);
 
   const selectedCodes = useMemo(() => {
     const codes: ErpRegimeCode[] = [];
@@ -59,8 +71,8 @@ export function TaxRegimePdfPopover({ rows, onGeneratePdf }: TaxRegimePdfPopover
   }, [selectedIds]);
 
   const selectedRowCount = useMemo(
-    () => rows.filter((r) => selectedCodes.includes(r.resolved.code)).length,
-    [rows, selectedCodes]
+    () => baseRows.filter((r) => selectedCodes.includes(r.resolved.code)).length,
+    [baseRows, selectedCodes]
   );
 
   const selectAll = () => {
@@ -87,7 +99,7 @@ export function TaxRegimePdfPopover({ rows, onGeneratePdf }: TaxRegimePdfPopover
 
   const handleConfirm = () => {
     if (selectedRowCount === 0) return;
-    onGeneratePdf(selectedCodes);
+    onGeneratePdf(selectedCodes, excludeInactive);
     setOpen(false);
   };
 
@@ -146,6 +158,14 @@ export function TaxRegimePdfPopover({ rows, onGeneratePdf }: TaxRegimePdfPopover
             );
           })}
         </div>
+
+        <label className="flex items-center gap-2 text-[11px] font-medium text-muted-foreground cursor-pointer select-none">
+          <Checkbox
+            checked={excludeInactive}
+            onCheckedChange={(v) => setExcludeInactive(Boolean(v))}
+          />
+          Ocultar Baixadas / Inaptas no PDF
+        </label>
 
         <Button
           size="sm"
