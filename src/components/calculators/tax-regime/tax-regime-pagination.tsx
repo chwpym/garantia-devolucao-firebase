@@ -1,6 +1,8 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -26,12 +28,31 @@ export function TaxRegimePagination({
   onPageChange,
   onPageSizeChange,
 }: TaxRegimePaginationProps) {
-  if (totalItems === 0) return null;
-
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const safePage = Math.min(page, totalPages);
+  const [pageInput, setPageInput] = useState(String(safePage));
+
+  useEffect(() => {
+    setPageInput(String(safePage));
+  }, [safePage]);
+
+  if (totalItems === 0) return null;
+
   const startIdx = (safePage - 1) * pageSize + 1;
   const endIdx = Math.min(safePage * pageSize, totalItems);
+
+  const commitPageInput = () => {
+    const parsed = parseInt(pageInput.replace(/\D/g, ''), 10);
+    if (isNaN(parsed)) {
+      setPageInput(String(safePage));
+      return;
+    }
+    const clamped = Math.max(1, Math.min(totalPages, parsed));
+    setPageInput(String(clamped));
+    if (clamped !== safePage) {
+      onPageChange(clamped);
+    }
+  };
 
   return (
     <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-border/60 text-xs">
@@ -84,10 +105,30 @@ export function TaxRegimePagination({
         >
           &lt; Ant
         </Button>
-        <span className="px-2 text-xs text-muted-foreground whitespace-nowrap">
-          Pág <strong className="text-foreground">{safePage}</strong> de{' '}
-          <strong className="text-foreground">{totalPages}</strong>
-        </span>
+
+        <div className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground whitespace-nowrap">
+          <span>Pág</span>
+          <Input
+            type="text"
+            inputMode="numeric"
+            value={pageInput}
+            onChange={(e) => setPageInput(e.target.value.replace(/\D/g, ''))}
+            onBlur={commitPageInput}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                commitPageInput();
+                e.currentTarget.blur();
+              }
+            }}
+            aria-label="Número da página"
+            title="Digite o número da página e pressione Enter"
+            className="h-7 w-12 px-1.5 text-center text-xs font-bold text-foreground font-mono"
+          />
+          <span>
+            de <strong className="text-foreground">{totalPages}</strong>
+          </span>
+        </div>
+
         <Button
           variant="outline"
           size="sm"
