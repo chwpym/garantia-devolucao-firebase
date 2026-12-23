@@ -23,6 +23,7 @@ import {
 import {
   extractXmlSupplierInfo,
   mergeXmlSupplierInfo,
+  resolveCpfRegime,
   resolveTaxRegime,
 } from '@/lib/tax-regime-utils';
 
@@ -60,8 +61,18 @@ export function useTaxRegimeLookup() {
           setRows(
             parsed.map((row) => ({
               ...row,
-              status: row.status === 'loading' ? (row.api ? 'done' : 'idle') : row.status,
-              resolved: resolveTaxRegime(row.xml, row.api),
+              status:
+                row.cnpj.length === 11
+                  ? 'done'
+                  : row.status === 'loading'
+                    ? row.api
+                      ? 'done'
+                      : 'idle'
+                    : row.status,
+              resolved:
+                row.cnpj.length === 11
+                  ? resolveCpfRegime()
+                  : resolveTaxRegime(row.xml, row.api),
             }))
           );
         }
@@ -169,28 +180,29 @@ export function useTaxRegimeLookup() {
   const lookupSingleCnpj = useCallback(
     async (rawInput: string): Promise<boolean> => {
       const digits = cleanDigits(rawInput);
-      if (digits.length !== 14) {
+      if (digits.length !== 14 && digits.length !== 11) {
         toast({
           variant: 'destructive',
-          title: 'CNPJ inválido',
-          description: 'Digite os 14 números do CNPJ para consultar.',
+          title: 'Documento inválido',
+          description: 'Digite um CNPJ (14 números) ou CPF (11 números).',
         });
         return false;
       }
 
+      const isCpf = digits.length === 11;
       setRows((prev) => {
         if (prev.some((r) => r.cnpj === digits)) return prev;
         return [
           {
             cnpj: digits,
-            status: 'loading',
-            resolved: resolveTaxRegime(undefined, undefined),
+            status: isCpf ? 'done' : 'loading',
+            resolved: isCpf ? resolveCpfRegime() : resolveTaxRegime(undefined, undefined),
           },
           ...prev,
         ];
       });
 
-      await runBatchApiLookups([digits]);
+      if (!isCpf) await runBatchApiLookups([digits]);
       return true;
     },
     [runBatchApiLookups, toast]
@@ -354,18 +366,19 @@ export function useTaxRegimeLookup() {
       setRows((prev) => {
         const map = new Map(prev.map((r) => [r.cnpj, r]));
         for (const item of items) {
+          const isCpf = item.cnpj.length === 11;
           const existing = map.get(item.cnpj);
           if (!existing) {
             map.set(item.cnpj, {
               cnpj: item.cnpj,
-              status: 'loading',
+              status: isCpf ? 'done' : 'loading',
               erpCode: item.erpCode,
               erpName: item.erpName,
               personType: item.personType,
               currentErpRegime: item.currentErpRegime,
-              resolved: resolveTaxRegime(undefined, undefined),
+              resolved: isCpf ? resolveCpfRegime() : resolveTaxRegime(undefined, undefined),
             });
-            toFetch.push(item.cnpj);
+            if (!isCpf) toFetch.push(item.cnpj);
           } else {
             map.set(item.cnpj, {
               ...existing,
@@ -374,19 +387,19 @@ export function useTaxRegimeLookup() {
               personType: item.personType || existing.personType,
               currentErpRegime: item.currentErpRegime || existing.currentErpRegime,
             });
-            if (!existing.api) toFetch.push(item.cnpj);
+            if (!isCpf && !existing.api) toFetch.push(item.cnpj);
           }
         }
         return Array.from(map.values());
       });
 
       toast({
-        title: `${items.length} CNPJ(s) importado(s)`,
+        title: `${items.length} registro(s) importado(s)`,
         description:
           summaryDesc ||
           (toFetch.length > 0
-            ? `Consultando ${toFetch.length} fornecedor(es) na Receita/ECF...`
-            : 'Todos já estavam consultados na lista.'),
+            ? `Consultando ${toFetch.length} CNPJ(s) na Receita/ECF...`
+            : 'Registros prontos na lista.'),
       });
 
       if (toFetch.length > 0) await runBatchApiLookups(toFetch);
@@ -464,12 +477,13 @@ export function useTaxRegimeLookup() {
   }, [rows, toast]);
 
   const stats = useMemo(() => {
-    const counts = { total: rows.length, simples: 0, real: 0, presumido: 0, mei: 0, divergencias: 0 };
+    const counts = { total: rows.length, simples: 0, real: 0, presumido: 0, mei: 0, pf: 0, divergencias: 0 };
     for (const r of rows) {
       if (r.resolved.code === '1' || r.resolved.code === '2') counts.simples++;
       else if (r.resolved.code === '3') counts.real++;
       else if (r.resolved.code === '4') counts.presumido++;
       else if (r.resolved.code === '5') counts.mei++;
+      else if (r.resolved.code === '8') counts.pf++;
       if (r.resolved.hasDivergence) counts.divergencias++;
     }
     return counts;

@@ -77,6 +77,16 @@ export function TaxRegimeFilterBar({
           >
             5 - MEI ({stats.mei})
           </Button>
+          {stats.pf > 0 && (
+            <Button
+              variant={regimeFilter === '8' ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => toggleFilter('8')}
+              className="h-7 px-2.5 text-xs font-semibold"
+            >
+              8 - PF ({stats.pf})
+            </Button>
+          )}
           {stats.divergencias > 0 && (
             <Button
               variant={regimeFilter === 'DIVERGENCE' ? 'destructive' : 'outline'}

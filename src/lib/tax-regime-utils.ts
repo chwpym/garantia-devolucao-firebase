@@ -112,6 +112,12 @@ function detectApiRegime(api?: CnpjTaxApiResponse): {
   return { code: null };
 }
 
+export function resolveCpfRegime(): ResolvedRegime {
+  return makeResolved('8', 'alta', 'CPF (Pessoa Física)', [
+    'Documento com 11 dígitos (CPF) — enquadramento automático em 8 - Não contribuinte / Pessoa física (sem consulta à Receita).',
+  ]);
+}
+
 export function resolveTaxRegime(xml?: XmlSupplierInfo, api?: CnpjTaxApiResponse): ResolvedRegime {
   const apiInfo = detectApiRegime(api);
   const crt = xml?.crt || '';

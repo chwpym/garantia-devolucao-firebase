@@ -38,6 +38,7 @@ const ERP_LEGEND_ITEMS = [
   { code: '3' as const, label: 'Lucro Real' },
   { code: '4' as const, label: 'Lucro Presumido' },
   { code: '5' as const, label: 'MEI' },
+  { code: '8' as const, label: 'Não contribuinte / Pessoa física' },
 ];
 
 export function TaxRegimeInputPanel({
@@ -53,6 +54,7 @@ export function TaxRegimeInputPanel({
   const [batchCnpjsText, setBatchCnpjsText] = useState('');
   const [onlySuppliers, setOnlySuppliers] = useState(true);
   const [onlyWithoutRegime, setOnlyWithoutRegime] = useState(true);
+  const [includeCpfs, setIncludeCpfs] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cnpjFileInputRef = useRef<HTMLInputElement>(null);
@@ -202,7 +204,11 @@ export function TaxRegimeInputPanel({
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (file) {
-                          onImportCnpjListFile(file, { onlySuppliers, onlyWithoutRegime });
+                          onImportCnpjListFile(file, {
+                            onlySuppliers,
+                            onlyWithoutRegime,
+                            includeCpfs,
+                          });
                           e.target.value = '';
                         }
                       }}
@@ -231,6 +237,13 @@ export function TaxRegimeInputPanel({
                         onCheckedChange={(v) => setOnlyWithoutRegime(Boolean(v))}
                       />
                       Somente sem Regime
+                    </label>
+                    <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground cursor-pointer select-none">
+                      <Checkbox
+                        checked={includeCpfs}
+                        onCheckedChange={(v) => setIncludeCpfs(Boolean(v))}
+                      />
+                      Incluir CPFs (opção 8)
                     </label>
                   </div>
                   <Button

@@ -7,11 +7,12 @@ export type ErpRegimeCode =
   | '3'
   | '4'
   | '5'
+  | '8'
   | 'IMUNE_ISENTA'
   | 'ARBITRADO'
   | 'INDEFINIDO';
 
-export type RegimeFilterValue = 'ALL' | 'SIMPLES' | '3' | '4' | '5' | 'DIVERGENCE';
+export type RegimeFilterValue = 'ALL' | 'SIMPLES' | '3' | '4' | '5' | '8' | 'DIVERGENCE';
 
 export interface XmlSupplierInfo {
   cnpj: string;
@@ -70,6 +71,7 @@ export interface TaxRegimeStats {
   real: number;
   presumido: number;
   mei: number;
+  pf: number;
   divergencias: number;
 }
 
@@ -82,6 +84,10 @@ export const ERP_LABELS: Record<ErpRegimeCode, { label: string; shortLabel: stri
   '3': { label: '3 - Lucro Real', shortLabel: '3 - Lucro Real' },
   '4': { label: '4 - Lucro Presumido', shortLabel: '4 - Lucro Presumido' },
   '5': { label: '5 - MEI', shortLabel: '5 - MEI' },
+  '8': {
+    label: '8 - Não contribuinte / Pessoa física',
+    shortLabel: '8 - Pessoa Física',
+  },
   IMUNE_ISENTA: { label: 'Imune / Isenta (ECF)', shortLabel: 'Imune / Isenta' },
   ARBITRADO: { label: 'Lucro Arbitrado (ECF)', shortLabel: 'Lucro Arbitrado' },
   INDEFINIDO: { label: 'Não identificado', shortLabel: 'Não identificado' },
@@ -126,6 +132,8 @@ export function getRegimeBadgeStyle(code: ErpRegimeCode): string {
       return 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30';
     case '5':
       return 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30';
+    case '8':
+      return 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30';
     case 'IMUNE_ISENTA':
     case 'ARBITRADO':
       return 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30';

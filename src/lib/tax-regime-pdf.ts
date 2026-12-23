@@ -27,6 +27,7 @@ export function exportTaxRegimePdf(rows: SupplierLookupRow[], stats: TaxRegimeSt
     `Lucro Presumido (4): ${stats.presumido}`,
     `Simples (1/2): ${stats.simples}`,
     `MEI (5): ${stats.mei}`,
+    stats.pf > 0 ? `Pessoa Física (8): ${stats.pf}` : null,
     stats.divergencias > 0 ? `Divergências: ${stats.divergencias}` : null,
   ]
     .filter(Boolean)
@@ -38,13 +39,16 @@ export function exportTaxRegimePdf(rows: SupplierLookupRow[], stats: TaxRegimeSt
 
   const body = rows.map((row) => {
     const ecf = row.api?.regime_tributario?.[0];
-    const ecfText = row.api?.opcao_pelo_mei
-      ? 'MEI Ativo'
-      : row.api?.opcao_pelo_simples
-        ? 'Simples Ativo'
-        : ecf
-          ? `${ecf.ano}: ${ecf.forma_de_tributacao}${row.api?.ecf_from_matriz ? ' (Matriz)' : ''}`
-          : 'Sem ECF';
+    const ecfText =
+      row.cnpj.length === 11
+        ? 'Pessoa Física'
+        : row.api?.opcao_pelo_mei
+          ? 'MEI Ativo'
+          : row.api?.opcao_pelo_simples
+            ? 'Simples Ativo'
+            : ecf
+              ? `${ecf.ano}: ${ecf.forma_de_tributacao}${row.api?.ecf_from_matriz ? ' (Matriz)' : ''}`
+              : 'Sem ECF';
 
     const name = row.api?.razao_social || row.xml?.xNome || row.erpName || '—';
     const uf = row.api?.uf || row.xml?.uf || '—';

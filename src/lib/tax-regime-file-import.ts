@@ -8,6 +8,7 @@ import {
 export interface FileImportOptions {
   onlySuppliers: boolean;
   onlyWithoutRegime: boolean;
+  includeCpfs: boolean;
 }
 
 export interface FileImportResult {
@@ -78,7 +79,11 @@ function parseStructuredLines(
     if (!docMatch) continue;
 
     const docDigits = cleanDigits(docMatch[0]);
-    if (docDigits.length !== 14) {
+    const isCpf = docDigits.length === 11;
+    const isCnpj = docDigits.length === 14;
+    if (!isCpf && !isCnpj) continue;
+
+    if (isCpf && !options.includeCpfs) {
       skippedCpf++;
       continue;
     }
